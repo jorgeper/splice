@@ -1,8 +1,13 @@
 const { invoke } = window.__TAURI__.core;
 const $ = selector => document.querySelector(selector);
-const defaultShortcut = "CommandOrControl+Alt+Shift+S";
+// Each recordable shortcut: its default and the flag that says the system gave it to Splice.
+const shortcuts = {
+  shortcut: { fallback: "CommandOrControl+Alt+Shift+S", active: "regionActive" },
+  screenShortcut: { fallback: "CommandOrControl+Alt+Shift+F", active: "screenActive" }
+};
 let state;
-let recording = false;
+// The key of the shortcut being recorded, or null.
+let recording = null;
 
 const names = {
   Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\",
@@ -28,13 +33,17 @@ function show(problem) {
 function render() {
   if (!state) return;
   const { settings } = state;
-  const custom = settings.shortcut !== defaultShortcut;
-  $("#shortcut").textContent = recording ? "Press the keys…" : label(settings.shortcut);
-  $("#shortcut").setAttribute("aria-pressed", String(recording));
-  $("#resetShortcut").hidden = !custom || recording;
-  $("#shortcutNote").textContent = recording ? "Escape cancels"
-    : state.shortcutActive ? "Works from any app"
-    : "Unavailable: another app may be using it. Pick another.";
+  for (const [key, { fallback, active }] of Object.entries(shortcuts)) {
+    const button = $(`[data-shortcut="${key}"]`);
+    const now = recording === key;
+    button.textContent = now ? "Press the keys…" : label(settings[key]);
+    button.setAttribute("aria-pressed", String(now));
+    $(`[data-reset="${key}"]`).hidden = settings[key] === fallback || now;
+    $(`#${key}Note`).textContent = now ? "Escape cancels"
+      : recording ? ""
+      : state[active] ? "Works from any app"
+      : "Unavailable: another app may be using it. Pick another.";
+  }
   $("#afterCapture").value = settings.afterCapture;
   $("#autoSave").checked = settings.autoSave;
   $("#folder").textContent = state.folder;
@@ -53,13 +62,23 @@ async function run(command, args) {
 }
 const write = patch => run("settings_write", { settings: { ...state.settings, ...patch } });
 
-async function record(active) {
-  if (recording === active) return;
-  recording = active;
-  await run("settings_recording", { active });
+// While recording, Splice lets go of its shortcuts so pressing one reaches this window.
+async function record(key) {
+  if (recording === key) return;
+  const was = recording;
+  recording = key;
+  if (Boolean(was) === Boolean(key)) { render(); return; }
+  await run("settings_recording", { active: Boolean(key) });
 }
-$("#shortcut").onclick = () => record(!recording);
-$("#shortcut").onblur = () => record(false);
+for (const button of document.querySelectorAll("[data-shortcut]")) {
+  const key = button.dataset.shortcut;
+  button.onclick = () => record(recording === key ? null : key);
+  button.onblur = () => { if (recording === key) record(null); };
+}
+for (const button of document.querySelectorAll("[data-reset]")) {
+  const key = button.dataset.reset;
+  button.onclick = () => write({ [key]: shortcuts[key].fallback });
+}
 document.addEventListener("keydown", async event => {
   if (!recording) return;
   event.preventDefault();
@@ -70,21 +89,23 @@ document.addEventListener("keydown", async event => {
   if (event.altKey) modifiers.push("Alt");
   if (event.shiftKey) modifiers.push("Shift");
   if (event.metaKey) modifiers.push("Super");
-  if (event.key === "Escape" && !modifiers.length) { await record(false); return; }
+  if (event.key === "Escape" && !modifiers.length) { await record(null); return; }
   // A bare letter as a global shortcut would swallow ordinary typing in every app.
   const alone = /^F\d+$/.test(event.code) || event.code === "PrintScreen";
   if (!event.code || !(alone || modifiers.some(key => key !== "Shift"))) {
     show("Add " + (state.mac ? "Control, Option or Command" : "Ctrl, Alt or the Windows key") + " to the shortcut.");
     return;
   }
+  const key = recording;
   const shortcut = [...modifiers, event.code].join("+");
-  if (shortcut === state.settings.shortcut) { await record(false); return; }
-  // Writing claims the new shortcut, or restores the previous one when it is refused.
-  recording = false;
-  await write({ shortcut });
+  if (shortcut === state.settings[key]) { await record(null); return; }
+  // Splice takes its shortcuts back first. Writing then swaps in the new one,
+  // or keeps the previous one and shows why when it is refused.
+  recording = null;
+  await run("settings_recording", { active: false });
+  await write({ [key]: shortcut });
 }, true);
 
-$("#resetShortcut").onclick = () => write({ shortcut: defaultShortcut });
 $("#afterCapture").onchange = event => write({ afterCapture: event.target.value });
 $("#autoSave").onchange = event => write({ autoSave: event.target.checked });
 $("#chooseFolder").onclick = () => run("settings_choose_folder");

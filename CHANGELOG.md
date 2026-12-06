@@ -8,6 +8,10 @@ What changed for the people who use Splice, newest first.
 
 - Rectangles and arrows can use the pen's brushes. Choose Ink, Calligraphy, Fountain pen or Pencil in the palette to give a shape a hand-drawn line, before or after drawing it. Fineliner keeps the plain line and the arrow shapes.
 
+- Capture the whole display under the pointer with Capture entire screen in the Splice menu or its own shortcut (Command/Ctrl + Option/Alt + Shift + F), which you can change in Settings. It opens the editor or copies straight to the clipboard, and saves automatically, just like a region capture.
+
+- Copy last image in the Splice menu puts the most recent screenshot back on the clipboard, including your annotations once you have copied or saved it from the editor. Open screenshot folder opens the folder your screenshots are saved to.
+
 - The Splice menu has a Settings window. Change the capture shortcut, copy each capture straight to the clipboard instead of opening the editor, save every screenshot automatically to a folder you choose (a Splice folder in Pictures by default), and open Splice at login.
 
 ### Changed

@@ -13,12 +13,17 @@
     <h2 class="t-group-title">Capture</h2>
     <div class="t-group-body">
       <div class="t-row">
-        <span class="t-row-main"><span>Capture shortcut</span><small class="t-row-sub" id="shortcutNote"></small></span>
-        <button type="button" class="t-btn small" id="shortcut" aria-describedby="shortcutNote"></button>
-        <button type="button" class="t-btn small quiet" id="resetShortcut">Reset</button>
+        <span class="t-row-main"><span>Capture region</span><small class="t-row-sub" id="shortcutNote"></small></span>
+        <button type="button" class="t-btn small" data-shortcut="shortcut" aria-describedby="shortcutNote"></button>
+        <button type="button" class="t-btn small quiet" data-reset="shortcut">Reset</button>
+      </div>
+      <div class="t-row">
+        <span class="t-row-main"><span>Capture entire screen</span><small class="t-row-sub" id="screenShortcutNote"></small></span>
+        <button type="button" class="t-btn small" data-shortcut="screenShortcut" aria-describedby="screenShortcutNote"></button>
+        <button type="button" class="t-btn small quiet" data-reset="screenShortcut">Reset</button>
       </div>
       <label class="t-row">
-        <span class="t-row-main"><span>After capturing</span><small class="t-row-sub">Copying skips the editor and puts the region on the clipboard</small></span>
+        <span class="t-row-main"><span>After capturing</span><small class="t-row-sub">Copying skips the editor and puts the capture on the clipboard</small></span>
         <select class="t-select" id="afterCapture">
           <option value="edit">Open the editor</option>
           <option value="copy">Copy to the clipboard</option>

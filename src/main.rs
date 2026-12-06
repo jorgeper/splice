@@ -6,7 +6,10 @@ mod settings;
 use image::RgbaImage;
 use std::{io::Cursor, sync::Mutex, time::Duration};
 use tauri::{
-    Manager, State, WebviewWindow, ipc::Response, menu::MenuBuilder, tray::TrayIconBuilder,
+    AppHandle, Manager, State, WebviewWindow, Wry,
+    ipc::Response,
+    menu::{MenuBuilder, MenuItem},
+    tray::TrayIconBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
 
@@ -23,6 +26,15 @@ struct Shot {
     focus: Option<platform::Focus>,
 }
 type Session = Mutex<Option<Shot>>;
+/// The PNG of the most recent capture, or of its edited version once copied or saved.
+#[derive(Default)]
+struct Last(Mutex<Option<Vec<u8>>>);
+/// Tray menu items whose text or state changes while Splice runs.
+struct Menu {
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    capture: MenuItem<Wry>,
+    copy_last: MenuItem<Wry>,
+}
 
 fn take_frame() -> Result<Shot, String> {
     let focus = platform::foreground();
@@ -65,6 +77,47 @@ fn png(image: &RgbaImage) -> Result<Vec<u8>, String> {
         .write_to(&mut bytes, image::ImageFormat::Png)
         .map_err(error)?;
     Ok(bytes.into_inner())
+}
+fn remember(app: &AppHandle, png: Vec<u8>) {
+    if let Ok(mut last) = app.state::<Last>().0.lock() {
+        *last = Some(png);
+    }
+    if let Some(menu) = app.try_state::<Menu>() {
+        let _ = menu.copy_last.set_enabled(true);
+    }
+}
+fn copy_last(app: &AppHandle) -> Result<(), String> {
+    let png = app
+        .state::<Last>()
+        .0
+        .lock()
+        .map_err(error)?
+        .clone()
+        .ok_or("There is no screenshot to copy yet.")?;
+    let image = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+        .map_err(error)?
+        .into_rgba8();
+    copy_image(image)
+}
+/// Hands a finished capture to the editor or the clipboard, as Settings say.
+fn deliver(
+    app: &AppHandle,
+    image: RgbaImage,
+    focus: Option<platform::Focus>,
+) -> Result<(), String> {
+    let bytes = png(&image)?;
+    remember(app, bytes.clone());
+    match settings::current(app).after_capture {
+        settings::AfterCapture::Edit => editor::open(app, bytes, focus),
+        settings::AfterCapture::Copy => {
+            settings::keep(app, &bytes, None);
+            copy_image(image)?;
+            if let Some(target) = focus {
+                platform::restore(target);
+            }
+            Ok(())
+        }
+    }
 }
 fn copy_image(image: RgbaImage) -> Result<(), String> {
     arboard::Clipboard::new()
@@ -139,60 +192,107 @@ async fn finish(
     window.hide().map_err(error)?;
     if let Some(shot) = shot {
         if let Some(r) = region {
-            let image = crop(&shot.image, r)?;
-            let app = window.app_handle();
-            match settings::current(app).after_capture {
-                settings::AfterCapture::Edit => editor::open(app, image, shot.focus)?,
-                settings::AfterCapture::Copy => {
-                    settings::keep(app, &png(&image)?, None);
-                    copy_image(image)?;
-                    if let Some(target) = shot.focus {
-                        platform::restore(target);
-                    }
-                }
-            }
+            deliver(window.app_handle(), crop(&shot.image, r)?, shot.focus)?;
         } else if let Some(target) = shot.focus {
             platform::restore(target);
         }
     }
     Ok(())
 }
-#[tauri::command]
-fn report(window: WebviewWindow, message: String) {
-    window
-        .dialog()
-        .message(message)
-        .title("Splice")
-        .show(|_| {});
+fn alert(app: &AppHandle, message: impl Into<String>) {
+    app.dialog().message(message).title("Splice").show(|_| {});
 }
 #[tauri::command]
-fn report_capture(window: WebviewWindow, message: String) {
+fn report(window: WebviewWindow, message: String) {
+    alert(window.app_handle(), message);
+}
+fn capture_failed(app: &AppHandle, message: String) {
     #[cfg(target_os = "macos")]
     if !core_graphics::access::ScreenCaptureAccess.preflight() || message.contains("declined TCC") {
         // ScreenCaptureKit may have just opened its own consent sheet.
         // Keep recovery guidance in the menu so the system sheet stays usable.
-        let item = window.state::<tauri::menu::MenuItem<tauri::Wry>>();
-        let _ = item.set_text("Retry capture after allowing Screen Recording");
+        if let Some(menu) = app.try_state::<Menu>() {
+            let _ = menu
+                .capture
+                .set_text("Retry capture after allowing Screen Recording");
+        }
         return;
     }
-    report(window, message);
+    alert(app, message);
 }
-fn start(app: &tauri::AppHandle) {
+#[tauri::command]
+fn report_capture(window: WebviewWindow, message: String) {
+    capture_failed(window.app_handle(), message);
+}
+fn reset_capture_item(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    if let Some(item) = app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
-        let _ = item.set_text("Capture region");
+    if let Some(menu) = app.try_state::<Menu>() {
+        let _ = menu.capture.set_text("Capture region");
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+fn start(app: &AppHandle) {
+    reset_capture_item(app);
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.eval("window.startCapture?.()");
+    }
+}
+/// Captures the whole display under the pointer, with no region to drag.
+fn capture_screen(app: &AppHandle) {
+    reset_capture_item(app);
+    // A region selection on screen would end up in the image.
+    let selecting = app
+        .get_webview_window("capture")
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
+    if selecting {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = take_frame().and_then(|shot| deliver(&app, shot.image, shot.focus));
+        if let Err(message) = result {
+            capture_failed(&app, message);
+        }
+    });
+}
+fn on_menu(app: &AppHandle, id: &str) {
+    match id {
+        "capture" => start(app),
+        "screen" => capture_screen(app),
+        "copy-last" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(e) = copy_last(&app) {
+                    alert(&app, e);
+                }
+            });
+        }
+        "folder" => {
+            if let Err(e) = settings::show_folder(app) {
+                alert(app, e);
+            }
+        }
+        "settings" => {
+            if let Err(e) = settings::open(app) {
+                alert(app, e);
+            }
+        }
+        "quit" => app.exit(0),
+        _ => {}
     }
 }
 fn main() {
     tauri::Builder::default()
         .manage(Session::default())
         .manage(editor::Editors::default())
+        .manage(Last::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .invoke_handler(tauri::generate_handler![
             freeze,
             reveal,
@@ -209,19 +309,40 @@ fn main() {
             settings::settings_launch_at_login
         ])
         .setup(|app| {
-            #[cfg(target_os="macos")]
+            #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let capture = tauri::menu::MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
-            #[cfg(target_os="macos")]
-            app.manage(capture.clone());
-            let menu = MenuBuilder::new(app).item(&capture).text("settings","Settings…").separator().text("quit","Quit Splice").build()?;
-            TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone()).tooltip("Splice").menu(&menu)
-                .on_menu_event(|app,event| match event.id().as_ref() {"capture"=>start(app),"settings"=>{ if let Err(e) = settings::open(app) { app.dialog().message(e).title("Splice").show(|_| {}); } },"quit"=>app.exit(0),_=>{}}).build(app)?;
+            let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
+            let copy_last =
+                MenuItem::with_id(app, "copy-last", "Copy last image", false, None::<&str>)?;
+            let menu = MenuBuilder::new(app)
+                .item(&capture)
+                .text("screen", "Capture entire screen")
+                .separator()
+                .item(&copy_last)
+                .text("folder", "Open screenshot folder")
+                .separator()
+                .text("settings", "Settings…")
+                .text("quit", "Quit Splice")
+                .build()?;
+            app.manage(Menu { capture, copy_last });
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("Splice")
+                .menu(&menu)
+                .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
+                .build(app)?;
             if let Err(e) = settings::init(app.handle()) {
-                app.dialog().message(format!("The capture shortcut is unavailable ({e}). Choose Capture region from the Splice menu, or pick another shortcut in Settings.")).show(|_| {});
+                alert(
+                    app.handle(),
+                    format!(
+                        "{e} Capture from the Splice menu, or pick another shortcut in Settings."
+                    ),
+                );
             }
             Ok(())
-        }).run(tauri::generate_context!()).expect("Splice could not start");
+        })
+        .run(tauri::generate_context!())
+        .expect("Splice could not start");
 }
 
 #[cfg(test)]

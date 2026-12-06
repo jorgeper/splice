@@ -24,12 +24,7 @@ pub struct Editors {
     captures: Mutex<HashMap<String, Capture>>,
 }
 
-pub fn open(
-    app: &AppHandle,
-    image: image::RgbaImage,
-    focus: Option<platform::Focus>,
-) -> Result<(), String> {
-    let png = super::png(&image)?;
+pub fn open(app: &AppHandle, png: Vec<u8>, focus: Option<platform::Focus>) -> Result<(), String> {
     let saved = settings::keep(app, &png, None);
     let editors = app.state::<Editors>();
     let id = editors.next.fetch_add(1, Ordering::Relaxed) + 1;
@@ -106,6 +101,7 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
                 .map_err(error)?
                 .into_rgba8();
             super::copy_image(image)?;
+            super::remember(window.app_handle(), bytes.to_vec());
             // The folder gets the annotated image in place of the raw capture.
             settings::keep(window.app_handle(), bytes, saved);
             window.close().map_err(error)?;
@@ -127,6 +123,7 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
             let path = dialog.blocking_save_file();
             if let Some(path) = path {
                 std::fs::write(path.into_path().map_err(error)?, bytes).map_err(error)?;
+                super::remember(window.app_handle(), bytes.to_vec());
                 Ok("Saved PNG".into())
             } else {
                 Ok(String::new())

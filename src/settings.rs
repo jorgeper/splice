@@ -1,13 +1,43 @@
 use super::error;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Alt+Shift+S";
+pub const DEFAULT_SCREEN_SHORTCUT: &str = "CommandOrControl+Alt+Shift+F";
+
+/// What a global shortcut starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Action {
+    Region,
+    Screen,
+}
+impl Action {
+    const ALL: [Action; 2] = [Action::Region, Action::Screen];
+    fn shortcut(self, settings: &Settings) -> &str {
+        match self {
+            Action::Region => &settings.shortcut,
+            Action::Screen => &settings.screen_shortcut,
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            Action::Region => "region capture",
+            Action::Screen => "full-screen capture",
+        }
+    }
+    fn run(self, app: &AppHandle) {
+        match self {
+            Action::Region => super::start(app),
+            Action::Screen => super::capture_screen(app),
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -20,7 +50,9 @@ pub enum AfterCapture {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
+    /// Starts a region capture. The name predates the full-screen shortcut.
     pub shortcut: String,
+    pub screen_shortcut: String,
     /// `None` uses the Splice folder inside the user's Pictures folder.
     pub save_folder: Option<PathBuf>,
     pub auto_save: bool,
@@ -30,6 +62,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
+            screen_shortcut: DEFAULT_SCREEN_SHORTCUT.into(),
             save_folder: None,
             auto_save: false,
             after_capture: AfterCapture::Edit,
@@ -42,6 +75,9 @@ fn parse(bytes: &[u8]) -> Settings {
     let mut settings: Settings = serde_json::from_slice(bytes).unwrap_or_default();
     if settings.shortcut.trim().is_empty() {
         settings.shortcut = DEFAULT_SHORTCUT.into();
+    }
+    if settings.screen_shortcut.trim().is_empty() {
+        settings.screen_shortcut = DEFAULT_SCREEN_SHORTCUT.into();
     }
     if settings
         .save_folder
@@ -56,12 +92,20 @@ fn parse(bytes: &[u8]) -> Settings {
 pub struct Store {
     file: PathBuf,
     current: Mutex<Settings>,
-    /// The shortcut the system currently delivers to Splice, if any.
-    bound: Mutex<Option<String>>,
+    /// The shortcuts the system currently delivers to Splice.
+    bound: Mutex<HashMap<Action, String>>,
 }
 
-/// Loads the saved settings and claims the capture shortcut.
-/// The error is a message for the person when the shortcut is taken.
+/// Whether two shortcuts are the same keys, however they are spelled.
+fn same_keys(a: &str, b: &str) -> bool {
+    match (a.parse::<Shortcut>(), b.parse::<Shortcut>()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a.eq_ignore_ascii_case(b),
+    }
+}
+
+/// Loads the saved settings and claims the capture shortcuts.
+/// The error is a message for the person naming each shortcut that is taken.
 pub fn init(app: &AppHandle) -> Result<(), String> {
     let file = app
         .path()
@@ -71,13 +115,24 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
     let settings = std::fs::read(&file)
         .map(|bytes| parse(&bytes))
         .unwrap_or_default();
-    let shortcut = settings.shortcut.clone();
     app.manage(Store {
         file,
-        current: Mutex::new(settings),
-        bound: Mutex::new(None),
+        current: Mutex::new(settings.clone()),
+        bound: Mutex::new(HashMap::new()),
     });
-    bind(app, &shortcut)
+    let problems: Vec<String> = Action::ALL
+        .into_iter()
+        .filter_map(|action| {
+            bind(app, action, action.shortcut(&settings))
+                .err()
+                .map(|e| format!("The {} shortcut is unavailable ({e}).", action.name()))
+        })
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join(" "))
+    }
 }
 
 pub fn current(app: &AppHandle) -> Settings {
@@ -95,20 +150,20 @@ pub fn folder(app: &AppHandle) -> PathBuf {
     })
 }
 
-fn bind(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+fn bind(app: &AppHandle, action: Action, shortcut: &str) -> Result<(), String> {
     let store = app.state::<Store>();
     let mut bound = store.bound.lock().map_err(error)?;
     let keys = app.global_shortcut();
-    if let Some(old) = bound.take() {
+    if let Some(old) = bound.remove(&action) {
         let _ = keys.unregister(old.as_str());
     }
-    keys.on_shortcut(shortcut, |app, _, event| {
+    keys.on_shortcut(shortcut, move |app, _, event| {
         if event.state == ShortcutState::Pressed {
-            super::start(app);
+            action.run(app);
         }
     })
     .map_err(error)?;
-    *bound = Some(shortcut.into());
+    bound.insert(action, shortcut.into());
     Ok(())
 }
 
@@ -116,12 +171,25 @@ fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
     let next = parse(&serde_json::to_vec(&next).map_err(error)?);
     let store = app.state::<Store>();
     let mut current = store.current.lock().map_err(error)?;
-    let rebind = next.shortcut != current.shortcut;
-    if rebind && let Err(e) = bind(app, &next.shortcut) {
-        let _ = bind(app, &current.shortcut);
-        return Err(format!(
-            "That shortcut is unavailable ({e}). Another app may be using it."
-        ));
+    if same_keys(&next.shortcut, &next.screen_shortcut) {
+        return Err("Region and full-screen capture need different shortcuts.".into());
+    }
+    let changed: Vec<Action> = Action::ALL
+        .into_iter()
+        .filter(|action| action.shortcut(&next) != action.shortcut(&current))
+        .collect();
+    let restore = |current: &Settings| {
+        for &action in &changed {
+            let _ = bind(app, action, action.shortcut(current));
+        }
+    };
+    for &action in &changed {
+        if let Err(e) = bind(app, action, action.shortcut(&next)) {
+            restore(&current);
+            return Err(format!(
+                "That shortcut is unavailable ({e}). Another app may be using it."
+            ));
+        }
     }
     let json = serde_json::to_vec_pretty(&next).map_err(error)?;
     let saved = match store.file.parent() {
@@ -130,9 +198,7 @@ fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
     }
     .and_then(|_| std::fs::write(&store.file, json));
     if let Err(e) = saved {
-        if rebind {
-            let _ = bind(app, &current.shortcut);
-        }
+        restore(&current);
         return Err(format!("Splice could not save its settings ({e})."));
     }
     *current = next;
@@ -213,15 +279,18 @@ pub struct View {
     settings: Settings,
     /// The folder in effect, whether chosen or the default.
     folder: String,
-    shortcut_active: bool,
+    region_active: bool,
+    screen_active: bool,
     launch_at_login: bool,
     mac: bool,
 }
 fn view(app: &AppHandle) -> View {
+    let bound = app.state::<Store>().bound.lock().unwrap().clone();
     View {
         settings: current(app),
         folder: folder(app).display().to_string(),
-        shortcut_active: app.state::<Store>().bound.lock().unwrap().is_some(),
+        region_active: bound.contains_key(&Action::Region),
+        screen_active: bound.contains_key(&Action::Screen),
         launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
         mac: cfg!(target_os = "macos"),
     }
@@ -238,17 +307,24 @@ pub async fn settings_write(app: AppHandle, settings: Settings) -> Result<View, 
     Ok(view(&app))
 }
 
-/// While the settings window records a new shortcut, the current one must
+/// While the settings window records a new shortcut, the current ones must
 /// reach the window instead of starting a capture.
 #[tauri::command]
 pub async fn settings_recording(app: AppHandle, active: bool) -> Result<View, String> {
     let store = app.state::<Store>();
     if active {
-        if let Some(old) = store.bound.lock().map_err(error)?.take() {
-            let _ = app.global_shortcut().unregister(old.as_str());
+        let old = std::mem::take(&mut *store.bound.lock().map_err(error)?);
+        for shortcut in old.values() {
+            let _ = app.global_shortcut().unregister(shortcut.as_str());
         }
-    } else if store.bound.lock().map_err(error)?.is_none() {
-        let _ = bind(&app, &current(&app).shortcut);
+    } else {
+        let settings = current(&app);
+        for action in Action::ALL {
+            let missing = !store.bound.lock().map_err(error)?.contains_key(&action);
+            if missing {
+                let _ = bind(&app, action, action.shortcut(&settings));
+            }
+        }
     }
     Ok(view(&app))
 }
@@ -273,7 +349,12 @@ pub async fn settings_choose_folder(
 
 #[tauri::command]
 pub async fn settings_show_folder(app: AppHandle) -> Result<(), String> {
-    let folder = folder(&app);
+    show_folder(&app)
+}
+
+/// Opens the screenshot folder in Finder or File Explorer, creating it first.
+pub fn show_folder(app: &AppHandle) -> Result<(), String> {
+    let folder = folder(app);
     std::fs::create_dir_all(&folder).map_err(error)?;
     let opener = if cfg!(target_os = "macos") {
         "open"
@@ -314,7 +395,7 @@ mod tests {
         );
         assert_eq!(parse(b"not json"), Settings::default());
         assert_eq!(
-            parse(br#"{"shortcut":" ","saveFolder":""}"#),
+            parse(br#"{"shortcut":" ","screenShortcut":"","saveFolder":""}"#),
             Settings::default()
         );
     }
@@ -323,11 +404,19 @@ mod tests {
     fn settings_survive_a_round_trip() {
         let settings = Settings {
             shortcut: "Control+Shift+Digit4".into(),
+            screen_shortcut: "Control+Shift+Digit3".into(),
             save_folder: Some("shots".into()),
             auto_save: true,
             after_capture: AfterCapture::Copy,
         };
         assert_eq!(parse(&serde_json::to_vec(&settings).unwrap()), settings);
+    }
+
+    #[test]
+    fn shortcuts_match_however_they_are_spelled() {
+        assert!(same_keys("Alt+Shift+KeyS", "shift+alt+s"));
+        assert!(!same_keys("Alt+Shift+KeyS", "Alt+Shift+KeyF"));
+        assert!(!same_keys(DEFAULT_SHORTCUT, DEFAULT_SCREEN_SHORTCUT));
     }
 
     #[test]

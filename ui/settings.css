@@ -1,7 +1,7 @@
 body { background: var(--t-desk); }
 #folder { overflow-wrap: anywhere; }
-#shortcut { min-width: 9em; font-variant-numeric: tabular-nums; }
-#shortcut[aria-pressed="true"] {
+[data-shortcut] { min-width: 9em; font-variant-numeric: tabular-nums; }
+[data-shortcut][aria-pressed="true"] {
   --btn-bg: var(--t-accent-soft);
   --btn-fg: var(--t-link);
 }
