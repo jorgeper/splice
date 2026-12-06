@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Changed
+
+- The pen now offers tapered Ink, broad-nib Calligraphy, uniform Smooth, and the original Raw line. Choose a brush before drawing or change it on a selected stroke.
+
 ## 0.1.0 - 2026-12-05
 
 ### Changed

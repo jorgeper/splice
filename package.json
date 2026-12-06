@@ -2,9 +2,12 @@
   "name": "splice-editor",
   "private": true,
   "type": "module",
-  "scripts": { "build:ui": "bun run scripts/build-ui.ts" },
+  "scripts": {
+    "build:ui": "bun run scripts/build-ui.ts"
+  },
   "devDependencies": {
-    "tofu": "github:jorgeper/tofu#v0.8.0",
-    "lucide-static": "0.460.0"
+    "lucide-static": "0.460.0",
+    "perfect-freehand": "1.2.3",
+    "tofu": "github:jorgeper/tofu#v0.8.0"
   }
 }

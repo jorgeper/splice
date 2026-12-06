@@ -6,12 +6,15 @@
       "name": "splice-editor",
       "devDependencies": {
         "lucide-static": "0.460.0",
+        "perfect-freehand": "1.2.3",
         "tofu": "github:jorgeper/tofu#v0.8.0",
       },
     },
   },
   "packages": {
     "lucide-static": ["lucide-static@0.460.0", "", {}, "sha512-X6pIdg7jVxv7YQ/uR241hwhNiztcAfmj181TbcX7HCxxk/3mGaRtAc6b2ftUvQBufbJE6ehgyzO2uVsa604tWg=="],
+
+    "perfect-freehand": ["perfect-freehand@1.2.3", "", {}, "sha512-bHZSfqDHGNlPpgH2yxXgPHlQSPpEbo+qg7li0M78J9vNAi2yjwLeA4x79BEQhX44lEWpCLSFCeRZwpw0niiXPA=="],
 
     "tofu": ["tofu@github:jorgeper/tofu#9bd554e", {}, "jorgeper-tofu-9bd554e", "sha512-BqTkVL0pE7ZHRVvJOFUUODDvp7RC3bhy5JvqFsafL8tOQJ4Z4FRGpEj4HMWw7kzNerePrg1eDp0u3bXtEx1UQg=="],
   }

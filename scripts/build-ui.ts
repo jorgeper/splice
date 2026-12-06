@@ -27,3 +27,7 @@ await copyFile("node_modules/lucide-static/LICENSE", out + "/LICENSE-lucide.txt"
 for await (const file of new Bun.Glob("node_modules/tofu/src/fonts/OFL-*.txt").scan(".")) {
   await copyFile(file, out + "/fonts/" + basename(file));
 }
+
+const ink = await Bun.build({ entrypoints: ["scripts/ink.js"], outdir: "ui/vendor", format: "iife", minify: true });
+if (!ink.success) throw new AggregateError(ink.logs, "Failed to bundle pen brushes");
+await copyFile("node_modules/perfect-freehand/LICENSE", "ui/vendor/LICENSE-perfect-freehand.txt");

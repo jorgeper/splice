@@ -10,7 +10,7 @@ let selectedId = null;
 let nextId = 1;
 let dragEdit;
 let widthPreview;
-const defaults = { color: "#ed483d", weight: 4, style: "solid", ends: "tip", shape: "tapered" };
+const defaults = { color: "#ed483d", weight: 4, brush: "ink", style: "solid", ends: "tip", shape: "tapered" };
 const future = [];
 const instructions = {
   select: "Click a mark to edit it. Option/Alt-click cycles overlapping marks.",
@@ -30,6 +30,42 @@ let queued = false;
 
 function bounds(a, b) {
   return { x: Math.min(a.x,b.x), y: Math.min(a.y,b.y), w: Math.abs(a.x-b.x), h: Math.abs(a.y-b.y) };
+}
+
+// Join sample midpoints with quadratic curves. Keep a sharp turn when
+// both adjacent segments are long enough to distinguish it from jitter.
+function penCenterline({a,points,brush}) {
+  const path = new Path2D();
+  path.moveTo(a.x,a.y);
+  if (!brush || brush === "raw") {
+    for (const point of points) path.lineTo(point.x,point.y);
+    return path;
+  }
+  let previous = a;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const point = points[i], next = points[i+1];
+    const dx = point.x-previous.x, dy = point.y-previous.y;
+    const nx = next.x-point.x, ny = next.y-point.y;
+    if (dx*nx + dy*ny <= 0 && dx*dx + dy*dy >= 16 && nx*nx + ny*ny >= 16) {
+      path.lineTo(point.x,point.y);
+    }
+    path.quadraticCurveTo(point.x,point.y,(point.x+next.x)/2,(point.y+next.y)/2);
+    previous = point;
+  }
+  const end = points.at(-1) ?? a;
+  path.lineTo(end.x,end.y);
+  return path;
+}
+
+const penGeometry = new WeakMap();
+function penShape(mark) {
+  const cached = penGeometry.get(mark);
+  if (cached) return cached;
+  const filled = mark.brush === "ink" || mark.brush === "calligraphy";
+  const shape = { filled, path: filled ? window.inkOutline(mark) : penCenterline(mark) };
+  // Only the active draft changes in place. Committed layers are immutable.
+  if (mark !== draft) penGeometry.set(mark,shape);
+  return shape;
 }
 
 function draw(mark) {
@@ -68,10 +104,11 @@ function draw(mark) {
       ctx.globalAlpha = .35;
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "pen":
-      ctx.beginPath(); ctx.moveTo(a.x,a.y);
-      for (const p of mark.points) ctx.lineTo(p.x,p.y);
-      ctx.stroke();
-      if (!mark.points.length) {
+      if (mark.points.length) {
+        const {filled,path} = penShape(mark);
+        if (filled) ctx.fill(path);
+        else ctx.stroke(path);
+      } else {
         ctx.beginPath(); ctx.arc(a.x,a.y,size/2,0,2*Math.PI); ctx.fill();
       }
       break;
@@ -242,13 +279,15 @@ function hitTest(mark,p,tolerance) {
     return segmentDistance(p,a,b)<=reach || arrowHeads(mark).some(([left,tip,right]) => segmentDistance(p,left,tip)<=reach || segmentDistance(p,tip,right)<=reach);
   }
   if (mark.type === "pen") {
-    let last=a;
-    if (Math.hypot(p.x-a.x,p.y-a.y)<=reach) return true;
-    for (const end of mark.points) {
-      if (segmentDistance(p,last,end)<=reach) return true;
-      last=end;
-    }
-    return false;
+    if (!mark.points.length) return Math.hypot(p.x-a.x,p.y-a.y)<=reach;
+    ctx.save();
+    ctx.resetTransform();
+    const {filled,path} = penShape(mark);
+    ctx.lineWidth = 2*(filled ? tolerance : reach);
+    ctx.lineCap = ctx.lineJoin = "round";
+    const hit = (filled && ctx.isPointInPath(path,p.x,p.y)) || ctx.isPointInStroke(path,p.x,p.y);
+    ctx.restore();
+    return hit;
   }
   if (mark.type === "step") return Math.hypot(p.x-a.x,p.y-a.y)<=mark.size*3.5+tolerance;
   const {x,y,w,h}=extent(mark);
@@ -313,6 +352,8 @@ function syncInspector() {
   $("#color").value=current.color;
   $("#size").value=String(current.weight);
   $("#weightValue").value=String(current.weight);
+  const brush = current.brush ?? "raw";
+  $("#brush").value=brush;
   $("#lineStyle").value=current.style;
   $("#ends").value=current.ends;
   $("#shape").value=current.shape ?? "classic";
@@ -320,7 +361,8 @@ function syncInspector() {
     color: !["crop","redact","select"].includes(type),
     size: !["crop","redact","highlight","select"].includes(type),
     shape: type === "arrow",
-    lineStyle: hasStroke(type) && (type !== "arrow" || $("#shape").value === "classic"),
+    brush: type === "pen",
+    lineStyle: hasStroke(type) && (type !== "pen" || brush === "raw" || brush === "smooth") && (type !== "arrow" || $("#shape").value === "classic"),
     ends: type === "arrow",
     numberValue: mark?.type === "step"
   };
@@ -362,6 +404,7 @@ $("#size").onchange=event=>{
   render();
 };
 $("#shape").onchange=event=>setProperty("shape",event.target.value);
+$("#brush").onchange=event=>setProperty("brush",event.target.value);
 $("#lineStyle").onchange=event=>setProperty("style",event.target.value);
 $("#ends").onchange=event=>setProperty("ends",event.target.value);
 $("#numberValue").onchange=event=>{
@@ -468,8 +511,10 @@ function extend(point) {
   if (dragEdit) {
     dragEdit.preview = transformMark(dragEdit, point);
   } else {
+    if (draft.type === "pen" && (point.x !== draft.b.x || point.y !== draft.b.y)) {
+      draft.points.push(point);
+    }
     draft.b = point;
-    if (draft.type === "pen") draft.points.push(point);
   }
 }
 canvas.onpointermove = event => {

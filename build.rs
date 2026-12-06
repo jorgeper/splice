@@ -1,5 +1,10 @@
 fn main() {
-    for input in ["scripts/build-ui.ts", "package.json", "bun.lock"] {
+    for input in [
+        "scripts/build-ui.ts",
+        "scripts/ink.js",
+        "package.json",
+        "bun.lock",
+    ] {
         println!("cargo:rerun-if-changed={input}");
     }
     let status = std::process::Command::new("bun")
