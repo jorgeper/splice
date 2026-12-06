@@ -14,8 +14,10 @@ const defaults = { color: "#ed483d", weight: 4, brush: "ink", smooth: true, styl
 // Each field has its own key so simultaneous editors can change different
 // properties without overwriting one another's settings.
 const preferencePrefix = "splice.tool.v1.";
+// Shapes keep their geometric look until a brush is chosen for them.
+const typeDefaults = { box: { brush: "fineliner" }, arrow: { brush: "fineliner" } };
 function toolSettings(type) {
-  const settings = {...defaults};
+  const settings = {...defaults, ...typeDefaults[type]};
   for (const key of Object.keys(defaults)) {
     try {
       const stored = localStorage.getItem(preferencePrefix + type + "." + key);
@@ -85,6 +87,50 @@ function penShape(mark) {
   return shape;
 }
 
+// A box or arrow drawn with a nib brush is traced as pen strokes along its
+// edges, so it gets the same outline as a freehand stroke of that brush.
+function nibbed(mark) {
+  return (mark.type === "box" || mark.type === "arrow") && ["ink","calligraphy","fountain"].includes(mark.brush);
+}
+// Space the samples wider mid-edge than at the corners. The brush reads
+// spacing as speed, so edges thin slightly between corners like a drawn line.
+function traceLine(line,size) {
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) {
+    const p = line[i-1], q = line[i];
+    const length = Math.hypot(q.x-p.x,q.y-p.y);
+    if (!length) continue;
+    const count = Math.max(2,Math.ceil(length/(size*.35)));
+    for (let step = 1; step <= count; step++) {
+      const t = step/count, eased = t - .6*Math.sin(2*Math.PI*t)/(2*Math.PI);
+      out.push({x:p.x+(q.x-p.x)*eased,y:p.y+(q.y-p.y)*eased});
+    }
+  }
+  return out;
+}
+const nibGeometry = new WeakMap();
+function nibPaths(mark) {
+  const cached = nibGeometry.get(mark);
+  if (cached) return cached;
+  const lines = [];
+  if (mark.type === "box") {
+    const {x,y,w,h} = bounds(mark.a,mark.b);
+    const loop = [{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h},{x,y}];
+    // Run past the starting corner so the tapered ends overlap and close it.
+    if (w) loop.push({x:x+Math.min(mark.size*2.5,w/3),y});
+    lines.push(loop);
+  } else {
+    lines.push([mark.a,mark.b],...arrowHeads(mark));
+  }
+  const paths = lines.map(line => {
+    const [a,...points] = traceLine(line,mark.size);
+    return window.inkOutline({a,points,size:mark.size,brush:mark.brush,smooth:true});
+  });
+  // Drafts and drag previews change every frame. Committed layers are immutable.
+  if (layers.includes(mark)) nibGeometry.set(mark,paths);
+  return paths;
+}
+
 // Anchor the graphite grain to the stroke so moving or exporting it keeps
 // the same texture. The tile is shared by strokes of the same color.
 const graphiteTiles = new Map();
@@ -120,6 +166,15 @@ function draw(mark) {
   ctx.strokeStyle = ctx.fillStyle = color;
   if (mark.style === "dashed") ctx.setLineDash([size*3,size*2]);
   if (mark.style === "dotted") ctx.setLineDash([0,size*2.5]);
+  if (mark.brush === "pencil" && hasStroke(mark.type)) {
+    ctx.lineWidth = size*.8;
+    ctx.strokeStyle = ctx.fillStyle = graphite(mark);
+  }
+  if (nibbed(mark)) {
+    for (const path of nibPaths(mark)) ctx.fill(path);
+    ctx.restore();
+    return;
+  }
   switch (mark.type) {
     case "arrow": {
       const outline = arrowOutline(mark);
@@ -146,10 +201,6 @@ function draw(mark) {
       ctx.globalAlpha = .35;
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "pen":
-      if (mark.brush === "pencil") {
-        ctx.lineWidth = size*.8;
-        ctx.strokeStyle = ctx.fillStyle = graphite(mark);
-      }
       if (mark.points.length) {
         const {filled,path} = penShape(mark);
         if (filled) ctx.fill(path);
@@ -255,8 +306,9 @@ function arrowHeads(mark) {
   });
 }
 // Build the filled silhouette in shaft coordinates, then rotate it into image space.
-function arrowOutline({a,b,size,shape,ends}) {
-  if (!shape || shape === "classic") return [];
+function arrowOutline({a,b,size,shape,ends,brush}) {
+  // Only the plain line has silhouettes. A brushed arrow is a shaft and open heads.
+  if (!shape || shape === "classic" || (brush && brush !== "fineliner")) return [];
   const dx=b.x-a.x, dy=b.y-a.y, length=Math.hypot(dx,dy);
   if (!length) return [];
   const double=ends === "both", headed=ends !== "none";
@@ -300,7 +352,8 @@ function extent(mark) {
     return {x:a.x,y:a.y,w,h:lines.length*size*6};
   }
   if (mark.type === "pen" || mark.type === "arrow") {
-    const points = mark.type === "pen" ? mark.points : [b,...(mark.shape && mark.shape !== "classic" ? arrowOutline(mark) : arrowHeads(mark).flat())];
+    const outline = mark.type === "arrow" ? arrowOutline(mark) : [];
+    const points = mark.type === "pen" ? mark.points : [b,...(outline.length ? outline : arrowHeads(mark).flat())];
     let left=a.x, right=a.x, top=a.y, bottom=a.y;
     for (const p of points) {
       left=Math.min(left,p.x); right=Math.max(right,p.x);
@@ -407,10 +460,10 @@ function syncInspector() {
   const fields = {
     color: !["crop","redact","select"].includes(type),
     size: !["crop","redact","highlight","select"].includes(type),
-    shape: type === "arrow",
-    brush: type === "pen",
+    shape: type === "arrow" && brush === "fineliner",
+    brush: hasStroke(type),
     smooth: type === "pen",
-    lineStyle: hasStroke(type) && (type !== "pen" || brush === "fineliner" || brush === "pencil") && (type !== "arrow" || $("#shape").value === "classic"),
+    lineStyle: hasStroke(type) && (brush === "fineliner" || brush === "pencil") && (type !== "arrow" || brush === "pencil" || $("#shape").value === "classic"),
     ends: type === "arrow",
     numberValue: mark?.type === "step"
   };

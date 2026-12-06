@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Added
+
+- Rectangles and arrows can use the pen's brushes. Choose Ink, Calligraphy, Fountain pen or Pencil in the palette to give a shape a hand-drawn line, before or after drawing it. Fineliner keeps the plain line and the arrow shapes.
+
 ### Changed
 
 - A drawing tool now always draws, even when the stroke starts on an existing annotation, so handwriting and touching shapes no longer grab the earlier mark. Use the pointer tool (V) or Alt-click to select and move an annotation. The handles of the annotation you just drew still work.
