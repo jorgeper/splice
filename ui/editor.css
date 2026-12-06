@@ -71,3 +71,15 @@ output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 }
 
 canvas.selecting { cursor: default; }
+
+#options .smooth-option { font-size: var(--t-text-xs); cursor: pointer; }
+#smooth {
+  appearance: none; width: 24px; height: 14px; border-radius: 7px;
+  margin: 0; border: 1px solid var(--t-muted); background: var(--t-surface-2); cursor: pointer;
+}
+#smooth::before {
+  content: ""; display: block; width: 8px; height: 8px; margin: 2px;
+  background: var(--t-muted); border-radius: 50%;
+}
+#smooth:checked { border-color: var(--t-link); background: var(--t-accent-soft); }
+#smooth:checked::before { transform: translateX(10px); background: var(--t-link); }

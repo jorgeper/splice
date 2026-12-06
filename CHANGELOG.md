@@ -6,7 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Changed
 
-- The pen now offers tapered Ink, broad-nib Calligraphy, uniform Smooth, and the original Raw line. Choose a brush before drawing or change it on a selected stroke.
+- Choose Ink, Calligraphy, Fountain pen, Pencil, or Fineliner and switch smoothing on or off for any brush, even after drawing.
+- Each annotation tool remembers its last appearance settings across captures and app restarts.
 
 ## 0.1.0 - 2026-12-05
 

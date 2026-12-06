@@ -10,7 +10,25 @@ let selectedId = null;
 let nextId = 1;
 let dragEdit;
 let widthPreview;
-const defaults = { color: "#ed483d", weight: 4, brush: "ink", style: "solid", ends: "tip", shape: "tapered" };
+const defaults = { color: "#ed483d", weight: 4, brush: "ink", smooth: true, style: "solid", ends: "tip", shape: "tapered" };
+// Each field has its own key so simultaneous editors can change different
+// properties without overwriting one another's settings.
+const preferencePrefix = "splice.tool.v1.";
+function toolSettings(type) {
+  const settings = {...defaults};
+  for (const key of Object.keys(defaults)) {
+    try {
+      const stored = localStorage.getItem(preferencePrefix + type + "." + key);
+      if (stored === null) continue;
+      const value = JSON.parse(stored);
+      if (typeof value === typeof defaults[key]) settings[key] = value;
+    } catch { /* A missing or invalid preference uses the tool default. */ }
+  }
+  return settings;
+}
+window.addEventListener("storage", event => {
+  if (!draft && !dragEdit && !selectedMark() && (!event.key || event.key.startsWith(preferencePrefix + tool + "."))) syncInspector();
+});
 const future = [];
 const instructions = {
   select: "Click a mark to edit it. Option/Alt-click cycles overlapping marks.",
@@ -34,10 +52,10 @@ function bounds(a, b) {
 
 // Join sample midpoints with quadratic curves. Keep a sharp turn when
 // both adjacent segments are long enough to distinguish it from jitter.
-function penCenterline({a,points,brush}) {
+function penCenterline({a,points,smooth}) {
   const path = new Path2D();
   path.moveTo(a.x,a.y);
-  if (!brush || brush === "raw") {
+  if (!smooth) {
     for (const point of points) path.lineTo(point.x,point.y);
     return path;
   }
@@ -61,11 +79,36 @@ const penGeometry = new WeakMap();
 function penShape(mark) {
   const cached = penGeometry.get(mark);
   if (cached) return cached;
-  const filled = mark.brush === "ink" || mark.brush === "calligraphy";
+  const filled = ["ink","calligraphy","fountain"].includes(mark.brush);
   const shape = { filled, path: filled ? window.inkOutline(mark) : penCenterline(mark) };
   // Only the active draft changes in place. Committed layers are immutable.
   if (mark !== draft) penGeometry.set(mark,shape);
   return shape;
+}
+
+// Anchor the graphite grain to the stroke so moving or exporting it keeps
+// the same texture. The tile is shared by strokes of the same color.
+const graphiteTiles = new Map();
+function graphite(mark) {
+  let pattern = graphiteTiles.get(mark.color);
+  if (!pattern) {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 32;
+    const grain = tile.getContext("2d");
+    grain.fillStyle = mark.color;
+    let seed = 73;
+    for (let y=0; y<32; y++) {
+      for (let x=0; x<32; x++) {
+        seed = (1664525*seed + 1013904223) >>> 0;
+        grain.globalAlpha = .22 + .65*seed/4294967296;
+        grain.fillRect(x,y,1,1);
+      }
+    }
+    pattern = ctx.createPattern(tile,"repeat");
+    graphiteTiles.set(mark.color,pattern);
+  }
+  pattern.setTransform(new DOMMatrix().translate(mark.a.x,mark.a.y));
+  return pattern;
 }
 
 function draw(mark) {
@@ -104,12 +147,16 @@ function draw(mark) {
       ctx.globalAlpha = .35;
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "pen":
+      if (mark.brush === "pencil") {
+        ctx.lineWidth = size*.8;
+        ctx.strokeStyle = ctx.fillStyle = graphite(mark);
+      }
       if (mark.points.length) {
         const {filled,path} = penShape(mark);
         if (filled) ctx.fill(path);
         else ctx.stroke(path);
       } else {
-        ctx.beginPath(); ctx.arc(a.x,a.y,size/2,0,2*Math.PI); ctx.fill();
+        ctx.beginPath(); ctx.arc(a.x,a.y,ctx.lineWidth/2,0,2*Math.PI); ctx.fill();
       }
       break;
     case "text": {
@@ -346,14 +393,15 @@ function transformMark({original,origin,handle},p) {
 function hasStroke(type) { return ["arrow","box","pen"].includes(type); }
 function syncInspector() {
   const mark=selectedMark();
-  const current=mark ?? defaults;
   const type=mark?.type ?? tool;
+  const current=mark ?? toolSettings(type);
   widthPreview=undefined;
   $("#color").value=current.color;
   $("#size").value=String(current.weight);
   $("#weightValue").value=String(current.weight);
-  const brush = current.brush ?? "raw";
+  const brush = current.brush ?? "fineliner";
   $("#brush").value=brush;
+  $("#smooth").checked=Boolean(current.smooth);
   $("#lineStyle").value=current.style;
   $("#ends").value=current.ends;
   $("#shape").value=current.shape ?? "classic";
@@ -362,7 +410,8 @@ function syncInspector() {
     size: !["crop","redact","highlight","select"].includes(type),
     shape: type === "arrow",
     brush: type === "pen",
-    lineStyle: hasStroke(type) && (type !== "pen" || brush === "raw" || brush === "smooth") && (type !== "arrow" || $("#shape").value === "classic"),
+    smooth: type === "pen",
+    lineStyle: hasStroke(type) && (type !== "pen" || brush === "fineliner" || brush === "pencil") && (type !== "arrow" || $("#shape").value === "classic"),
     ends: type === "arrow",
     numberValue: mark?.type === "step"
   };
@@ -382,7 +431,10 @@ function syncInspector() {
 function setProperty(key,value) {
   if (busy || dragEdit || draft) return;
   const mark=selectedMark();
-  if (!mark) { defaults[key]=value; syncInspector(); return; }
+  if (Object.hasOwn(defaults,key)) {
+    localStorage.setItem(preferencePrefix + (mark?.type ?? tool) + "." + key,JSON.stringify(value));
+  }
+  if (!mark) { syncInspector(); return; }
   if (mark[key]===value) return;
   const edited={...mark,[key]:value};
   if (key==="weight") edited.size=mark.size*value/mark.weight;
@@ -404,6 +456,7 @@ $("#size").onchange=event=>{
   render();
 };
 $("#shape").onchange=event=>setProperty("shape",event.target.value);
+$("#smooth").onchange=event=>setProperty("smooth",event.target.checked);
 $("#brush").onchange=event=>setProperty("brush",event.target.value);
 $("#lineStyle").onchange=event=>setProperty("style",event.target.value);
 $("#ends").onchange=event=>setProperty("ends",event.target.value);
@@ -455,7 +508,8 @@ document.addEventListener("keydown",event=>{
 function markAt(point) {
   // Keep marks legible at fit-to-window zoom, while storing source-pixel coordinates.
   const scale = canvas.width / canvas.getBoundingClientRect().width;
-  return {id:nextId++, type:tool, a:point, b:point, ...defaults, size:defaults.weight*scale};
+  const settings = toolSettings(tool);
+  return {id:nextId++, type:tool, a:point, b:point, ...settings, size:settings.weight*scale};
 }
 
 function activateTool(next) {
