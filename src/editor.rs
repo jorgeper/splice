@@ -1,6 +1,6 @@
-use super::{error, platform};
+use super::{error, platform, settings};
 use std::collections::HashMap;
-use std::io::Cursor;
+use std::path::PathBuf;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -14,6 +14,8 @@ use tauri_plugin_dialog::DialogExt;
 struct Capture {
     png: Option<Vec<u8>>,
     focus: Option<platform::Focus>,
+    /// The file automatic saving wrote for this capture.
+    saved: Option<PathBuf>,
 }
 
 #[derive(Default)]
@@ -27,18 +29,17 @@ pub fn open(
     image: image::RgbaImage,
     focus: Option<platform::Focus>,
 ) -> Result<(), String> {
-    let mut png = Cursor::new(Vec::new());
-    image
-        .write_to(&mut png, image::ImageFormat::Png)
-        .map_err(error)?;
+    let png = super::png(&image)?;
+    let saved = settings::keep(app, &png, None);
     let editors = app.state::<Editors>();
     let id = editors.next.fetch_add(1, Ordering::Relaxed) + 1;
     let label = format!("editor-{id}");
     editors.captures.lock().map_err(error)?.insert(
         label.clone(),
         Capture {
-            png: Some(png.into_inner()),
+            png: Some(png),
             focus,
+            saved,
         },
     );
     let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("editor.html".into()))
@@ -83,14 +84,14 @@ pub fn editor_image(window: WebviewWindow) -> Result<Response, String> {
 
 #[tauri::command]
 pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result<String, String> {
-    let focus = window
+    let (focus, saved) = window
         .state::<Editors>()
         .captures
         .lock()
         .map_err(error)?
         .get(window.label())
-        .ok_or("Editor closed")?
-        .focus;
+        .map(|entry| (entry.focus, entry.saved.clone()))
+        .ok_or("Editor closed")?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected PNG data".into());
     };
@@ -104,14 +105,9 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
             let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
                 .map_err(error)?
                 .into_rgba8();
-            arboard::Clipboard::new()
-                .map_err(error)?
-                .set_image(arboard::ImageData {
-                    width: image.width() as usize,
-                    height: image.height() as usize,
-                    bytes: image.into_raw().into(),
-                })
-                .map_err(error)?;
+            super::copy_image(image)?;
+            // The folder gets the annotated image in place of the raw capture.
+            settings::keep(window.app_handle(), bytes, saved);
             window.close().map_err(error)?;
             if let Some(target) = focus {
                 platform::restore(target);
@@ -119,12 +115,16 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
             Ok("Copied".into())
         }
         "save" => {
-            let path = window
+            let mut dialog = window
                 .dialog()
                 .file()
-                .set_file_name("Splice capture.png")
-                .add_filter("PNG image", &["png"])
-                .blocking_save_file();
+                .set_file_name(settings::file_name())
+                .add_filter("PNG image", &["png"]);
+            let folder = settings::folder(window.app_handle());
+            if folder.is_dir() {
+                dialog = dialog.set_directory(folder);
+            }
+            let path = dialog.blocking_save_file();
             if let Some(path) = path {
                 std::fs::write(path.into_path().map_err(error)?, bytes).map_err(error)?;
                 Ok("Saved PNG".into())

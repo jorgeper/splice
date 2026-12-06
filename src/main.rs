@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod editor;
 mod platform;
+mod settings;
 
 use image::RgbaImage;
 use std::{io::Cursor, sync::Mutex, time::Duration};
@@ -8,7 +9,6 @@ use tauri::{
     Manager, State, WebviewWindow, ipc::Response, menu::MenuBuilder, tray::TrayIconBuilder,
 };
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 #[derive(Clone, Copy)]
 struct Bounds {
@@ -59,16 +59,30 @@ fn take_frame() -> Result<Shot, String> {
 fn error(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
+fn png(image: &RgbaImage) -> Result<Vec<u8>, String> {
+    let mut bytes = Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .map_err(error)?;
+    Ok(bytes.into_inner())
+}
+fn copy_image(image: RgbaImage) -> Result<(), String> {
+    arboard::Clipboard::new()
+        .map_err(error)?
+        .set_image(arboard::ImageData {
+            width: image.width() as usize,
+            height: image.height() as usize,
+            bytes: image.into_raw().into(),
+        })
+        .map_err(error)
+}
 
 #[tauri::command]
 async fn freeze(session: State<'_, Session>) -> Result<Response, String> {
     let (shot, bytes) = tauri::async_runtime::spawn_blocking(|| {
         let shot = take_frame()?;
-        let mut bytes = Cursor::new(Vec::new());
-        shot.image
-            .write_to(&mut bytes, image::ImageFormat::Png)
-            .map_err(error)?;
-        Ok::<_, String>((shot, bytes.into_inner()))
+        let bytes = png(&shot.image)?;
+        Ok::<_, String>((shot, bytes))
     })
     .await
     .map_err(error)??;
@@ -126,7 +140,17 @@ async fn finish(
     if let Some(shot) = shot {
         if let Some(r) = region {
             let image = crop(&shot.image, r)?;
-            editor::open(window.app_handle(), image, shot.focus)?;
+            let app = window.app_handle();
+            match settings::current(app).after_capture {
+                settings::AfterCapture::Edit => editor::open(app, image, shot.focus)?,
+                settings::AfterCapture::Copy => {
+                    settings::keep(app, &png(&image)?, None);
+                    copy_image(image)?;
+                    if let Some(target) = shot.focus {
+                        platform::restore(target);
+                    }
+                }
+            }
         } else if let Some(target) = shot.focus {
             platform::restore(target);
         }
@@ -168,19 +192,33 @@ fn main() {
         .manage(editor::Editors::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![freeze,reveal,finish,report,report_capture,editor::editor_image,editor::export_image])
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        .invoke_handler(tauri::generate_handler![
+            freeze,
+            reveal,
+            finish,
+            report,
+            report_capture,
+            editor::editor_image,
+            editor::export_image,
+            settings::settings_read,
+            settings::settings_write,
+            settings::settings_recording,
+            settings::settings_choose_folder,
+            settings::settings_show_folder,
+            settings::settings_launch_at_login
+        ])
         .setup(|app| {
             #[cfg(target_os="macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let capture = tauri::menu::MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
             #[cfg(target_os="macos")]
             app.manage(capture.clone());
-            let menu = MenuBuilder::new(app).item(&capture).separator().text("quit","Quit Splice").build()?;
+            let menu = MenuBuilder::new(app).item(&capture).text("settings","Settings…").separator().text("quit","Quit Splice").build()?;
             TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone()).tooltip("Splice").menu(&menu)
-                .on_menu_event(|app,event| match event.id().as_ref() {"capture"=>start(app),"quit"=>app.exit(0),_=>{}}).build(app)?;
-            let shortcut = "CommandOrControl+Alt+Shift+S";
-            if let Err(e) = app.global_shortcut().on_shortcut(shortcut,|app,_,event| if event.state == ShortcutState::Pressed {start(app)}) {
-                app.dialog().message(format!("The capture shortcut is unavailable ({e}). Choose Capture region from the Splice menu, or free the shortcut and reopen Splice.")).show(|_| {});
+                .on_menu_event(|app,event| match event.id().as_ref() {"capture"=>start(app),"settings"=>{ if let Err(e) = settings::open(app) { app.dialog().message(e).title("Splice").show(|_| {}); } },"quit"=>app.exit(0),_=>{}}).build(app)?;
+            if let Err(e) = settings::init(app.handle()) {
+                app.dialog().message(format!("The capture shortcut is unavailable ({e}). Choose Capture region from the Splice menu, or pick another shortcut in Settings.")).show(|_| {});
             }
             Ok(())
         }).run(tauri::generate_context!()).expect("Splice could not start");

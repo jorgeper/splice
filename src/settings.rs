@@ -1,0 +1,349 @@
+use super::error;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Alt+Shift+S";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AfterCapture {
+    #[default]
+    Edit,
+    Copy,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub shortcut: String,
+    /// `None` uses the Splice folder inside the user's Pictures folder.
+    pub save_folder: Option<PathBuf>,
+    pub auto_save: bool,
+    pub after_capture: AfterCapture,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            shortcut: DEFAULT_SHORTCUT.into(),
+            save_folder: None,
+            auto_save: false,
+            after_capture: AfterCapture::Edit,
+        }
+    }
+}
+
+/// A missing field keeps its default, and so does everything in a damaged file.
+fn parse(bytes: &[u8]) -> Settings {
+    let mut settings: Settings = serde_json::from_slice(bytes).unwrap_or_default();
+    if settings.shortcut.trim().is_empty() {
+        settings.shortcut = DEFAULT_SHORTCUT.into();
+    }
+    if settings
+        .save_folder
+        .as_ref()
+        .is_some_and(|folder| folder.as_os_str().is_empty())
+    {
+        settings.save_folder = None;
+    }
+    settings
+}
+
+pub struct Store {
+    file: PathBuf,
+    current: Mutex<Settings>,
+    /// The shortcut the system currently delivers to Splice, if any.
+    bound: Mutex<Option<String>>,
+}
+
+/// Loads the saved settings and claims the capture shortcut.
+/// The error is a message for the person when the shortcut is taken.
+pub fn init(app: &AppHandle) -> Result<(), String> {
+    let file = app
+        .path()
+        .app_config_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("Splice"))
+        .join("settings.json");
+    let settings = std::fs::read(&file)
+        .map(|bytes| parse(&bytes))
+        .unwrap_or_default();
+    let shortcut = settings.shortcut.clone();
+    app.manage(Store {
+        file,
+        current: Mutex::new(settings),
+        bound: Mutex::new(None),
+    });
+    bind(app, &shortcut)
+}
+
+pub fn current(app: &AppHandle) -> Settings {
+    app.state::<Store>().current.lock().unwrap().clone()
+}
+
+pub fn folder(app: &AppHandle) -> PathBuf {
+    current(app).save_folder.unwrap_or_else(|| {
+        let paths = app.path();
+        paths
+            .picture_dir()
+            .or_else(|_| paths.home_dir().map(|home| home.join("Pictures")))
+            .unwrap_or_else(|_| std::env::temp_dir())
+            .join("Splice")
+    })
+}
+
+fn bind(app: &AppHandle, shortcut: &str) -> Result<(), String> {
+    let store = app.state::<Store>();
+    let mut bound = store.bound.lock().map_err(error)?;
+    let keys = app.global_shortcut();
+    if let Some(old) = bound.take() {
+        let _ = keys.unregister(old.as_str());
+    }
+    keys.on_shortcut(shortcut, |app, _, event| {
+        if event.state == ShortcutState::Pressed {
+            super::start(app);
+        }
+    })
+    .map_err(error)?;
+    *bound = Some(shortcut.into());
+    Ok(())
+}
+
+fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
+    let next = parse(&serde_json::to_vec(&next).map_err(error)?);
+    let store = app.state::<Store>();
+    let mut current = store.current.lock().map_err(error)?;
+    let rebind = next.shortcut != current.shortcut;
+    if rebind && let Err(e) = bind(app, &next.shortcut) {
+        let _ = bind(app, &current.shortcut);
+        return Err(format!(
+            "That shortcut is unavailable ({e}). Another app may be using it."
+        ));
+    }
+    let json = serde_json::to_vec_pretty(&next).map_err(error)?;
+    let saved = match store.file.parent() {
+        Some(parent) => std::fs::create_dir_all(parent),
+        None => Ok(()),
+    }
+    .and_then(|_| std::fs::write(&store.file, json));
+    if let Err(e) = saved {
+        if rebind {
+            let _ = bind(app, &current.shortcut);
+        }
+        return Err(format!("Splice could not save its settings ({e})."));
+    }
+    *current = next;
+    Ok(())
+}
+
+pub fn file_name() -> String {
+    chrono::Local::now()
+        .format("Splice %Y-%m-%d at %H.%M.%S.png")
+        .to_string()
+}
+
+/// Two captures in the same second must not overwrite one another.
+fn unused_path(folder: &Path, name: &str) -> PathBuf {
+    let path = folder.join(name);
+    if !path.exists() {
+        return path;
+    }
+    let stem = name.strip_suffix(".png").unwrap_or(name);
+    (2..)
+        .map(|n| folder.join(format!("{stem} ({n}).png")))
+        .find(|candidate| !candidate.exists())
+        .unwrap()
+}
+
+/// Writes a capture into the screenshot folder when automatic saving is on.
+/// `existing` is the file an earlier call returned for the same capture, which
+/// is replaced so the folder holds the finished image. A failure is shown to
+/// the person and never loses the capture itself.
+pub fn keep(app: &AppHandle, png: &[u8], existing: Option<PathBuf>) -> Option<PathBuf> {
+    if existing.is_none() && !current(app).auto_save {
+        return None;
+    }
+    let write = || {
+        let path = match existing {
+            Some(path) => path,
+            None => {
+                let folder = folder(app);
+                std::fs::create_dir_all(&folder)?;
+                unused_path(&folder, &file_name())
+            }
+        };
+        std::fs::write(&path, png).map(|_| path)
+    };
+    match write() {
+        Ok(path) => Some(path),
+        Err(e) => {
+            app.dialog()
+                .message(format!(
+                    "Splice could not save this screenshot automatically ({e}). Check the screenshot folder in Settings."
+                ))
+                .title("Splice")
+                .show(|_| {});
+            None
+        }
+    }
+}
+
+pub fn open(app: &AppHandle) -> Result<(), String> {
+    let window = match app.get_webview_window("settings") {
+        Some(window) => window,
+        None => WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+            .title("Splice Settings")
+            .inner_size(560., 620.)
+            .min_inner_size(420., 360.)
+            .center()
+            .build()
+            .map_err(error)?,
+    };
+    let _ = window.unminimize();
+    window.show().map_err(error)?;
+    window.set_focus().map_err(error)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    settings: Settings,
+    /// The folder in effect, whether chosen or the default.
+    folder: String,
+    shortcut_active: bool,
+    launch_at_login: bool,
+    mac: bool,
+}
+fn view(app: &AppHandle) -> View {
+    View {
+        settings: current(app),
+        folder: folder(app).display().to_string(),
+        shortcut_active: app.state::<Store>().bound.lock().unwrap().is_some(),
+        launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+        mac: cfg!(target_os = "macos"),
+    }
+}
+
+#[tauri::command]
+pub async fn settings_read(app: AppHandle) -> Result<View, String> {
+    Ok(view(&app))
+}
+
+#[tauri::command]
+pub async fn settings_write(app: AppHandle, settings: Settings) -> Result<View, String> {
+    apply(&app, settings)?;
+    Ok(view(&app))
+}
+
+/// While the settings window records a new shortcut, the current one must
+/// reach the window instead of starting a capture.
+#[tauri::command]
+pub async fn settings_recording(app: AppHandle, active: bool) -> Result<View, String> {
+    let store = app.state::<Store>();
+    if active {
+        if let Some(old) = store.bound.lock().map_err(error)?.take() {
+            let _ = app.global_shortcut().unregister(old.as_str());
+        }
+    } else if store.bound.lock().map_err(error)?.is_none() {
+        let _ = bind(&app, &current(&app).shortcut);
+    }
+    Ok(view(&app))
+}
+
+#[tauri::command]
+pub async fn settings_choose_folder(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<View, String> {
+    let mut dialog = window.dialog().file().set_title("Screenshot folder");
+    let shown = folder(&app);
+    if shown.is_dir() {
+        dialog = dialog.set_directory(shown);
+    }
+    if let Some(picked) = dialog.blocking_pick_folder() {
+        let mut next = current(&app);
+        next.save_folder = Some(picked.into_path().map_err(error)?);
+        apply(&app, next)?;
+    }
+    Ok(view(&app))
+}
+
+#[tauri::command]
+pub async fn settings_show_folder(app: AppHandle) -> Result<(), String> {
+    let folder = folder(&app);
+    std::fs::create_dir_all(&folder).map_err(error)?;
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "explorer"
+    };
+    std::process::Command::new(opener)
+        .arg(folder)
+        .spawn()
+        .map_err(error)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn settings_launch_at_login(app: AppHandle, enabled: bool) -> Result<View, String> {
+    let launcher = app.autolaunch();
+    if enabled {
+        launcher.enable().map_err(error)?;
+    } else if launcher.is_enabled().unwrap_or(true) {
+        launcher.disable().map_err(error)?;
+    }
+    Ok(view(&app))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_fields_keep_their_defaults() {
+        let settings = parse(br#"{"autoSave":true}"#);
+        assert_eq!(
+            settings,
+            Settings {
+                auto_save: true,
+                ..Settings::default()
+            }
+        );
+        assert_eq!(parse(b"not json"), Settings::default());
+        assert_eq!(
+            parse(br#"{"shortcut":" ","saveFolder":""}"#),
+            Settings::default()
+        );
+    }
+
+    #[test]
+    fn settings_survive_a_round_trip() {
+        let settings = Settings {
+            shortcut: "Control+Shift+Digit4".into(),
+            save_folder: Some("shots".into()),
+            auto_save: true,
+            after_capture: AfterCapture::Copy,
+        };
+        assert_eq!(parse(&serde_json::to_vec(&settings).unwrap()), settings);
+    }
+
+    #[test]
+    fn captures_in_the_same_second_get_separate_files() {
+        let folder = std::env::temp_dir().join(format!("splice-test-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let first = unused_path(&folder, "Splice shot.png");
+        assert_eq!(first, folder.join("Splice shot.png"));
+        std::fs::write(&first, b"1").unwrap();
+        let second = unused_path(&folder, "Splice shot.png");
+        assert_eq!(second, folder.join("Splice shot (2).png"));
+        std::fs::write(&second, b"2").unwrap();
+        assert_eq!(
+            unused_path(&folder, "Splice shot.png"),
+            folder.join("Splice shot (3).png")
+        );
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}

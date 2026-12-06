@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice Settings</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="settings.css">
+</head>
+<body>
+<main class="t-page">
+  <p id="problem" class="t-banner danger" role="alert" hidden></p>
+
+  <section class="t-group">
+    <h2 class="t-group-title">Capture</h2>
+    <div class="t-group-body">
+      <div class="t-row">
+        <span class="t-row-main"><span>Capture shortcut</span><small class="t-row-sub" id="shortcutNote"></small></span>
+        <button type="button" class="t-btn small" id="shortcut" aria-describedby="shortcutNote"></button>
+        <button type="button" class="t-btn small quiet" id="resetShortcut">Reset</button>
+      </div>
+      <label class="t-row">
+        <span class="t-row-main"><span>After capturing</span><small class="t-row-sub">Copying skips the editor and puts the region on the clipboard</small></span>
+        <select class="t-select" id="afterCapture">
+          <option value="edit">Open the editor</option>
+          <option value="copy">Copy to the clipboard</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="t-group">
+    <h2 class="t-group-title">Saving</h2>
+    <div class="t-group-body">
+      <label class="t-row">
+        <span class="t-row-main"><span>Save every screenshot automatically</span><small class="t-row-sub">Each capture is written to the screenshot folder. Copying from the editor updates the file with your annotations.</small></span>
+        <input class="t-switch" type="checkbox" role="switch" id="autoSave">
+      </label>
+      <div class="t-row">
+        <span class="t-row-main"><span>Screenshot folder</span><small class="t-row-sub" id="folder"></small></span>
+        <button type="button" class="t-btn small" id="chooseFolder">Choose…</button>
+        <button type="button" class="t-btn small quiet" id="showFolder">Open</button>
+        <button type="button" class="t-btn small quiet" id="resetFolder" hidden>Reset</button>
+      </div>
+    </div>
+    <p class="t-group-foot">Save PNG in the editor also starts in this folder.</p>
+  </section>
+
+  <section class="t-group">
+    <h2 class="t-group-title">General</h2>
+    <div class="t-group-body">
+      <label class="t-row">
+        <span class="t-row-main">Open Splice at login</span>
+        <input class="t-switch" type="checkbox" role="switch" id="launchAtLogin">
+      </label>
+    </div>
+  </section>
+</main>
+<script src="settings.js"></script>
+</body>
+</html>
