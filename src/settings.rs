@@ -57,6 +57,8 @@ pub struct Settings {
     pub save_folder: Option<PathBuf>,
     pub auto_save: bool,
     pub after_capture: AfterCapture,
+    /// The first-run walkthrough was finished or skipped.
+    pub welcomed: bool,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -66,6 +68,7 @@ impl Default for Settings {
             save_folder: None,
             auto_save: false,
             after_capture: AfterCapture::Edit,
+            welcomed: false,
         }
     }
 }
@@ -168,9 +171,12 @@ fn bind(app: &AppHandle, action: Action, shortcut: &str) -> Result<(), String> {
 }
 
 fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
-    let next = parse(&serde_json::to_vec(&next).map_err(error)?);
+    let mut next = parse(&serde_json::to_vec(&next).map_err(error)?);
     let store = app.state::<Store>();
     let mut current = store.current.lock().map_err(error)?;
+    // A Settings window opened before the walkthrough ended still holds the
+    // old value, and must not bring the walkthrough back.
+    next.welcomed |= current.welcomed;
     if same_keys(&next.shortcut, &next.screen_shortcut) {
         return Err("Region and full-screen capture need different shortcuts.".into());
     }
@@ -283,6 +289,10 @@ pub struct View {
     screen_active: bool,
     launch_at_login: bool,
     mac: bool,
+    /// Whether the system lets Splice see the screen. Only macOS asks.
+    recording_allowed: bool,
+    /// How many captures Splice has taken since it started.
+    captures: u64,
 }
 fn view(app: &AppHandle) -> View {
     let bound = app.state::<Store>().bound.lock().unwrap().clone();
@@ -293,7 +303,26 @@ fn view(app: &AppHandle) -> View {
         screen_active: bound.contains_key(&Action::Screen),
         launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
         mac: cfg!(target_os = "macos"),
+        recording_allowed: recording_allowed(),
+        captures: super::captures(),
     }
+}
+#[cfg(target_os = "macos")]
+fn recording_allowed() -> bool {
+    core_graphics::access::ScreenCaptureAccess.preflight()
+}
+#[cfg(not(target_os = "macos"))]
+fn recording_allowed() -> bool {
+    true
+}
+/// Marks the first-run walkthrough as finished, so it does not open again.
+pub fn finish_welcome(app: &AppHandle) -> Result<(), String> {
+    let mut next = current(app);
+    if next.welcomed {
+        return Ok(());
+    }
+    next.welcomed = true;
+    apply(app, next)
 }
 
 #[tauri::command]
@@ -408,6 +437,7 @@ mod tests {
             save_folder: Some("shots".into()),
             auto_save: true,
             after_capture: AfterCapture::Copy,
+            welcomed: true,
         };
         assert_eq!(parse(&serde_json::to_vec(&settings).unwrap()), settings);
     }

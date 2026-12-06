@@ -1,0 +1,19 @@
+.welcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--t-3);
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding-block-end: var(--t-4);
+}
+.welcome > section { flex: 1; }
+.welcome > section > p { line-height: 1.5; }
+.welcome > section > .t-group { margin-block-start: var(--t-4); }
+.welcome .t-page-title { margin-block: var(--t-4) var(--t-3); }
+.welcome .status { min-height: 2.25em; }
+.welcome-nav {
+  padding-block-start: var(--t-3);
+  border-top: 0.5px solid var(--t-hair);
+}
+body:not(.mac) .mac-only,
+body:not(.windows) .windows-only { display: none; }

@@ -3,9 +3,17 @@ mod editor;
 mod platform;
 mod settings;
 mod uninstall;
+mod welcome;
 
 use image::RgbaImage;
-use std::{io::Cursor, sync::Mutex, time::Duration};
+use std::{
+    io::Cursor,
+    sync::{
+        Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 use tauri::{
     AppHandle, Manager, State, WebviewWindow, Wry,
     ipc::Response,
@@ -30,6 +38,11 @@ type Session = Mutex<Option<Shot>>;
 /// The PNG of the most recent capture, or of its edited version once copied or saved.
 #[derive(Default)]
 struct Last(Mutex<Option<Vec<u8>>>);
+/// Captures taken since Splice started, which the walkthrough watches for.
+static CAPTURES: AtomicU64 = AtomicU64::new(0);
+fn captures() -> u64 {
+    CAPTURES.load(Ordering::Relaxed)
+}
 /// Tray menu items whose text or state changes while Splice runs.
 struct Menu {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -107,6 +120,7 @@ fn deliver(
     focus: Option<platform::Focus>,
 ) -> Result<(), String> {
     let bytes = png(&image)?;
+    CAPTURES.fetch_add(1, Ordering::Relaxed);
     remember(app, bytes.clone());
     match settings::current(app).after_capture {
         settings::AfterCapture::Edit => editor::open(app, bytes, focus),
@@ -308,7 +322,13 @@ fn main() {
             settings::settings_recording,
             settings::settings_choose_folder,
             settings::settings_show_folder,
-            settings::settings_launch_at_login
+            settings::settings_launch_at_login,
+            welcome::welcome_open,
+            welcome::welcome_done,
+            welcome::welcome_capture,
+            welcome::welcome_request_recording,
+            welcome::welcome_open_privacy,
+            welcome::welcome_restart
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -342,6 +362,11 @@ fn main() {
                         "{e} Capture from the Splice menu, or pick another shortcut in Settings."
                     ),
                 );
+            }
+            if !settings::current(app.handle()).welcomed
+                && let Err(e) = welcome::open(app.handle())
+            {
+                alert(app.handle(), e);
             }
             Ok(())
         })

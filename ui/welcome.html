@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome to Splice</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+<main class="t-page welcome">
+  <ol class="t-steps" id="steps" aria-label="Steps"></ol>
+  <p id="problem" class="t-banner danger" role="alert" hidden></p>
+
+  <section data-step="Welcome" hidden>
+    <h1 class="t-page-title">Welcome to Splice</h1>
+    <p>Splice takes a screenshot of part of your screen and opens it in an editor. Add arrows, boxes, pen strokes, highlights, text and numbers, or black out what should stay private. Then copy the result and paste it anywhere, or save it as a PNG.</p>
+    <p class="mac-only">Splice lives in the menu bar at the top of the screen, not in the Dock. Its menu has every kind of capture, Settings and Quit.</p>
+    <p class="windows-only">Splice lives in the notification area at the right end of the taskbar. If you don't see its icon, click the ^ arrow there. Its menu has every kind of capture, Settings and Quit.</p>
+    <p class="t-muted">Setting it up takes about a minute. You can change everything later in Settings.</p>
+  </section>
+
+  <section data-step="Permission" class="mac-only" hidden>
+    <h1 class="t-page-title">Allow screen recording</h1>
+    <p>macOS shows an app the screen only with your permission. Splice needs it to take screenshots, which stay on your Mac.</p>
+    <p class="t-cluster status"><span class="t-dot" id="recordingDot"></span><span id="recordingStatus"></span></p>
+    <div id="recordingSteps">
+      <div class="t-cluster">
+        <button type="button" class="t-btn primary" id="allowRecording">Allow Screen Recording</button>
+        <button type="button" class="t-btn" id="openPrivacy">Open System Settings</button>
+      </div>
+      <p class="t-muted">Turn Splice on in the list. macOS then asks to quit and reopen Splice: choose <strong>Quit &amp; Reopen</strong>, and Splice comes back to this step. If it doesn't ask, <button type="button" class="t-btn small quiet" id="restart">quit and reopen Splice</button>.</p>
+    </div>
+  </section>
+
+  <section data-step="Shortcuts" hidden>
+    <h1 class="t-page-title">Your shortcuts</h1>
+    <p>Press a shortcut in any app to take a screenshot. To change one, click it and press the keys you want.</p>
+    <section class="t-group">
+      <div class="t-group-body">
+        <div class="t-row">
+          <span class="t-row-main"><span>Capture region</span><small class="t-row-sub" id="shortcutNote"></small></span>
+          <button type="button" class="t-btn small" data-shortcut="shortcut" aria-describedby="shortcutNote"></button>
+          <button type="button" class="t-btn small quiet" data-reset="shortcut">Reset</button>
+        </div>
+        <div class="t-row">
+          <span class="t-row-main"><span>Capture entire screen</span><small class="t-row-sub" id="screenShortcutNote"></small></span>
+          <button type="button" class="t-btn small" data-shortcut="screenShortcut" aria-describedby="screenShortcutNote"></button>
+          <button type="button" class="t-btn small quiet" data-reset="screenShortcut">Reset</button>
+        </div>
+      </div>
+      <p class="t-group-foot">Capture region freezes the screen so you can drag over the part you want. Capture entire screen takes the whole display under the pointer at once.</p>
+    </section>
+  </section>
+
+  <section data-step="Saving" hidden>
+    <h1 class="t-page-title">After a capture</h1>
+    <p>By default a capture opens in the editor, and nothing is saved until you choose Save PNG.</p>
+    <section class="t-group">
+      <div class="t-group-body">
+        <label class="t-row">
+          <span class="t-row-main"><span>After capturing</span><small class="t-row-sub">Copying skips the editor and puts the capture on the clipboard</small></span>
+          <select class="t-select" id="afterCapture">
+            <option value="edit">Open the editor</option>
+            <option value="copy">Copy to the clipboard</option>
+          </select>
+        </label>
+        <label class="t-row">
+          <span class="t-row-main"><span>Save every screenshot automatically</span><small class="t-row-sub">Each capture is written to the screenshot folder</small></span>
+          <input class="t-switch" type="checkbox" role="switch" id="autoSave">
+        </label>
+        <div class="t-row">
+          <span class="t-row-main"><span>Screenshot folder</span><small class="t-row-sub" id="folder"></small></span>
+          <button type="button" class="t-btn small" id="chooseFolder">Choose…</button>
+          <button type="button" class="t-btn small quiet" id="showFolder">Open</button>
+          <button type="button" class="t-btn small quiet" id="resetFolder" hidden>Reset</button>
+        </div>
+      </div>
+    </section>
+  </section>
+
+  <section data-step="Try it" hidden>
+    <h1 class="t-page-title">Try it</h1>
+    <p>Press <kbd id="tryShortcut"></kbd> or click <strong>Capture region</strong>. The screen freezes: drag over the part you want, mark it up in the editor, then choose <strong>Copy image</strong> and paste it anywhere.</p>
+    <p class="t-cluster status">
+      <button type="button" class="t-btn" id="tryCapture">Capture region</button>
+      <span class="t-dot ok" id="tryDot" hidden></span><span id="tryResult"></span>
+    </p>
+    <section class="t-group">
+      <div class="t-group-body">
+        <label class="t-row">
+          <span class="t-row-main"><span>Open Splice at login</span><small class="t-row-sub">So your shortcuts work as soon as you sign in</small></span>
+          <input class="t-switch" type="checkbox" role="switch" id="launchAtLogin">
+        </label>
+      </div>
+    </section>
+  </section>
+
+  <nav class="t-cluster welcome-nav" aria-label="Walkthrough">
+    <button type="button" class="t-btn quiet" id="skip">Skip</button>
+    <span class="t-spacer"></span>
+    <button type="button" class="t-btn" id="back">Back</button>
+    <button type="button" class="t-btn primary" id="next">Continue</button>
+  </nav>
+</main>
+<script src="settings.js"></script>
+<script src="welcome.js"></script>
+</body>
+</html>

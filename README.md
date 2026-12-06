@@ -11,6 +11,8 @@ Download the newest release from [GitHub Releases](https://github.com/jorgeper/s
 - **Windows:** run `Splice_<version>_x64-setup.exe`. It installs Splice for your user only, with no administrator prompt, and adds it to the Start menu. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**.
 - **Mac (Apple Silicon):** open `Splice_<version>_aarch64.dmg` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open: choose **Open Anyway** in System Settings under Privacy & Security. Splice asks for Screen Recording on the first capture, and again after each update.
 
+The first time Splice starts, a walkthrough explains how it works and sets it up: the Screen Recording permission on a Mac, the capture shortcuts, what happens after a capture and where screenshots are saved, and a first capture to try. Skip it at any step, and open it again from **Settings…** under General.
+
 To remove Splice, choose **Uninstall Splice…** from its menu. On Windows that starts the uninstaller, which is also in **Settings › Apps › Installed apps** and can delete Splice's settings too. On a Mac, Splice moves itself to the Trash and removes its settings, its login item and its Screen Recording permission. Your screenshots are always kept.
 
 ## Try the prototype

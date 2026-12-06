@@ -112,5 +112,8 @@ $("#chooseFolder").onclick = () => run("settings_choose_folder");
 $("#resetFolder").onclick = () => write({ saveFolder: null });
 $("#showFolder").onclick = () => invoke("settings_show_folder").then(() => show(), show);
 $("#launchAtLogin").onchange = event => run("settings_launch_at_login", { enabled: event.target.checked });
+// Only the Settings window has this button; the walkthrough shares this script.
+const showWelcome = $("#showWelcome");
+if (showWelcome) showWelcome.onclick = () => invoke("welcome_open").then(() => show(), show);
 
 run("settings_read");

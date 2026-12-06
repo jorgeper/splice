@@ -6,6 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- The first time Splice starts, a short walkthrough explains how it works and sets it up: the Screen Recording permission on a Mac, your capture shortcuts, saving, and a first capture to try. Skip it at any step, or open it again from Settings.
+
 - Install Splice from a release: a Windows installer that adds Splice to the Start menu and to Installed apps, and a Mac disk image. Uninstall Splice… in the menu removes Splice and its settings, and always keeps your screenshots.
 
 - Draw a freehand arrow with the pen. The palette's Ends menu puts an arrowhead on one or both ends of a pen stroke, and Line makes the stroke dashed or dotted with any brush.
