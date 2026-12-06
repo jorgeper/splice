@@ -1,0 +1,6 @@
+/* Splice is a compact desktop tool, so body and control text sit one step
+   lower on Tofu's type scale: its md and sm sizes in place of base and md. */
+:root {
+  --t-text-base: 15px;
+  --t-text-md: 13px;
+}

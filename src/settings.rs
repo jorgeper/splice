@@ -196,7 +196,7 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         Some(window) => window,
         None => WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
             .title("Splice Settings")
-            .inner_size(560., 620.)
+            .inner_size(640., 780.)
             .min_inner_size(420., 360.)
             .center()
             .build()
