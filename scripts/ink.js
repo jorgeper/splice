@@ -18,7 +18,8 @@ window.inkOutline = function inkOutline(mark) {
     for (let i = 1; i < samples.length && taper < mark.size; i++) {
       taper += Math.hypot(samples[i][0]-samples[i-1][0],samples[i][1]-samples[i-1][1]) / 4;
     }
-    taper = Math.min(taper,mark.size);
+    // A dash is too short to taper like a whole stroke without thinning to a hairline.
+    taper = Math.min(taper,mark.size) * (mark.taper ?? 1);
   }
   const outline = getStroke(samples, {
     size: mark.size * (broad ? 1.6 : 1.25),

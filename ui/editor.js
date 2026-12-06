@@ -92,20 +92,23 @@ function pointAlong(points,lengths,distance) {
   const t = span ? Math.max(0,Math.min(1,(distance-lengths[i-1])/span)) : 0;
   return {x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t};
 }
-function slicePath(points,lengths,from,to) {
-  const inner = points.filter((_,i) => lengths[i] > from && lengths[i] < to);
-  return [pointAlong(points,lengths,from),...inner,pointAlong(points,lengths,to)];
-}
-function dashSegments(points,lengths,[on,off],headed) {
+// Resample each dash evenly. A fast stroke has too few samples per dash to
+// outline, and its spacing would thin the dash to a hairline.
+function dashSegments(points,lengths,[on,off],headed,size) {
   const total = lengths.at(-1), segments = [];
+  const spacing = Math.max(size*.2,Math.min(size*.7,total/(points.length-1)));
+  const dash = (from,to) => {
+    const count = Math.max(4,Math.ceil((to-from)/spacing));
+    return Array.from({length:count+1},(_,i) => pointAlong(points,lengths,from+(to-from)*i/count));
+  };
   let end = 0;
   for (let start = 0; start <= total; start += on+off) {
     end = Math.min(start+on,total);
-    segments.push(on ? slicePath(points,lengths,start,end) : [pointAlong(points,lengths,start)]);
+    segments.push(on && end > start ? dash(start,end) : [pointAlong(points,lengths,start)]);
   }
   // Finish on ink so an arrowhead never floats past a gap.
   const last = Math.max(end+off*.4,total-on*.6);
-  if (headed && on && last < total) segments.push(slicePath(points,lengths,last,total));
+  if (headed && on && last < total) segments.push(dash(last,total));
   return segments;
 }
 // Aim each head along the last stretch of the stroke. The final samples
@@ -114,16 +117,20 @@ function penHeads(mark,points,lengths) {
   const total = lengths.at(-1);
   if (!total || !mark.ends || mark.ends === "none") return [];
   const back = Math.min(total,mark.size*6);
-  const head = (tip,from) => {
+  // An ink line is as thick as its samples are close. Give the head the
+  // spacing of the stretch it ends, so it comes out as thick as the line there.
+  const near = (from,to) => lengths.filter(length => length >= from && length <= to).length;
+  const head = (tip,from,samples) => {
     const reach = Math.hypot(tip.x-from.x,tip.y-from.y);
     if (!reach) return null;
+    const spacing = Math.max(mark.size*.2,Math.min(mark.size*2,back/Math.max(1,samples-1)));
     // Size the head for the whole stroke, as the straight arrow does for its shaft.
     const tail = {x:tip.x-(tip.x-from.x)*total/reach,y:tip.y-(tip.y-from.y)*total/reach};
     const [left,right] = arrowWings({a:tail,b:tip,size:mark.size});
-    return [left,tip,right];
+    return {line:[left,tip,right],spacing};
   };
-  const heads = [head(points.at(-1),pointAlong(points,lengths,total-back))];
-  if (mark.ends === "both") heads.push(head(points[0],pointAlong(points,lengths,back)));
+  const heads = [head(points.at(-1),pointAlong(points,lengths,total-back),near(total-back,total))];
+  if (mark.ends === "both") heads.push(head(points[0],pointAlong(points,lengths,back),near(0,back)));
   return heads.filter(Boolean);
 }
 
@@ -138,27 +145,27 @@ function penShape(mark) {
   if (filled) {
     // A nib stroke is a filled outline, so each dash and each arrowhead
     // is outlined as a short stroke of its own.
-    const dash = mark.style === "dashed" ? [mark.size*4,mark.size*3] : mark.style === "dotted" ? [0,mark.size*3] : null;
+    const dash = mark.style === "dashed" ? [mark.size*4,mark.size*2.2] : mark.style === "dotted" ? [0,mark.size*2.4] : null;
     if (dash) {
       path = new Path2D();
-      for (const [a,...rest] of dashSegments(points,lengths,dash,tips.length > 0)) {
-        path.addPath(window.inkOutline({...mark,a,points:rest}));
+      for (const [a,...rest] of dashSegments(points,lengths,dash,tips.length > 0,mark.size)) {
+        path.addPath(window.inkOutline({...mark,a,points:rest,taper:.35}));
       }
     } else path = window.inkOutline(mark);
     for (const tip of tips) {
-      const [a,...rest] = traceLine(tip,mark.size);
+      const [a,...rest] = traceLine(tip.line,mark.size,tip.spacing);
       path.addPath(window.inkOutline({a,points:rest,size:mark.size,brush:mark.brush,smooth:true}));
     }
   } else {
     path = penCenterline(mark);
     if (tips.length) {
       heads = new Path2D();
-      for (const [left,tip,right] of tips) {
+      for (const {line:[left,tip,right]} of tips) {
         heads.moveTo(left.x,left.y); heads.lineTo(tip.x,tip.y); heads.lineTo(right.x,right.y);
       }
     }
   }
-  const shape = { filled, path, heads, tips: tips.flat() };
+  const shape = { filled, path, heads, tips: tips.flatMap(tip => tip.line) };
   // Only the active draft changes in place. Committed layers are immutable.
   if (mark !== draft) penGeometry.set(mark,shape);
   return shape;
@@ -171,13 +178,13 @@ function nibbed(mark) {
 }
 // Space the samples wider mid-edge than at the corners. The brush reads
 // spacing as speed, so edges thin slightly between corners like a drawn line.
-function traceLine(line,size) {
+function traceLine(line,size,spacing = size*.35) {
   const out = [line[0]];
   for (let i = 1; i < line.length; i++) {
     const p = line[i-1], q = line[i];
     const length = Math.hypot(q.x-p.x,q.y-p.y);
     if (!length) continue;
-    const count = Math.max(2,Math.ceil(length/(size*.35)));
+    const count = Math.max(2,Math.ceil(length/spacing));
     for (let step = 1; step <= count; step++) {
       const t = step/count, eased = t - .6*Math.sin(2*Math.PI*t)/(2*Math.PI);
       out.push({x:p.x+(q.x-p.x)*eased,y:p.y+(q.y-p.y)*eased});
