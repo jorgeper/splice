@@ -2,7 +2,6 @@
 mod native {
     use super::super::Bounds;
     use core_graphics::{
-        access::ScreenCaptureAccess,
         display::CGDisplay,
         event::CGEvent,
         event_source::{CGEventSource, CGEventSourceStateID},
@@ -25,10 +24,6 @@ mod native {
         }
     }
     pub fn pointer() -> Result<(i32, i32), String> {
-        let access = ScreenCaptureAccess;
-        if !access.preflight() && !access.request() {
-            return Err("Allow Splice (or your terminal for a development build) in System Settings → Privacy & Security → Screen & System Audio Recording. Reopen Splice and retry.".into());
-        }
         let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
             .map_err(|_| "Cannot read pointer")?;
         let point = CGEvent::new(source)

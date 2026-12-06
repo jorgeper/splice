@@ -4,7 +4,14 @@ Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs a
 
 ## Try the prototype
 
-Build on macOS 14 or later with Rust and Xcode Command Line Tools, or on Windows 11 x64 with Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK, and WebView2. From the checkout run:
+Build on macOS 14 or later with Rust and Xcode Command Line Tools, or on Windows 11 x64 with Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK, and WebView2. For local Mac testing with an Apple Development certificate, build the signed app with the Tauri 2 CLI and launch that bundle for every test.
+
+```sh
+cargo tauri build --debug --bundles app --config macos-dev.json
+open target/debug/bundle/macos/Splice.app
+```
+
+For Windows, run:
 
 ```sh
 cargo run --locked
@@ -15,7 +22,7 @@ cargo run --locked
 3. Drag either direction and release. Paste into an image editor with **Command + V** or **Ctrl + V**. Escape or a zero-size selection cancels and preserves the clipboard.
 4. Choose **Quit Splice** from the menu to exit.
 
-macOS may ask for Screen Recording permission on the first capture. Grant the app or development terminal access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or free the shortcut and restart Splice.
+macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or free the shortcut and restart Splice.
 
 ## Verify a build
 
