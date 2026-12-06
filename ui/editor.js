@@ -38,7 +38,6 @@ const instructions = {
   redact: "Drag to cover pixels with solid black.", crop: "Drag to keep part of the image."
 };
 let tool = "arrow";
-let drawingArmed = false;
 let viewport;
 let draft;
 let pointer;
@@ -426,7 +425,7 @@ function syncInspector() {
   const drawable=layers.filter(item=>item.type!=="crop");
   $("#backward").disabled=drawable[0]===mark;
   $("#forward").disabled=drawable.at(-1)===mark;
-  $("#status").textContent=mark ? "Drag to move · Delete to remove" : instructions[tool];
+  $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
 }
 function setProperty(key,value) {
   if (busy || dragEdit || draft) return;
@@ -525,7 +524,6 @@ for (const button of document.querySelectorAll("[data-tool]")) {
     if (draft || dragEdit || busy) return;
     selectedId = null;
     activateTool(button.dataset.tool);
-    drawingArmed = tool !== "select";
     syncInspector();
     showOptions(!$("#appearance").disabled);
     render();
@@ -540,8 +538,10 @@ canvas.onpointerdown = event => {
   canvas.setPointerCapture(pointer);
   const selected = selectedMark();
   const handle = !event.altKey && !event.shiftKey && selected && handleAt(selected,point);
-  const hit = (!drawingArmed || event.altKey) && tool !== "crop" && !event.shiftKey && (handle ? selected : pickMark(point,event.altKey));
-  drawingArmed = false;
+  // A drawing tool draws over existing marks, so touching strokes never grab
+  // one another. Only the selected mark's handles and Alt-click still pick.
+  const picking = tool === "select" || event.altKey;
+  const hit = tool !== "crop" && !event.shiftKey && (handle ? selected : picking && pickMark(point,event.altKey));
   if (hit) {
     selectedId = hit.id;
     dragEdit = {original:hit, preview:hit, origin:point, handle};
