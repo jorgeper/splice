@@ -43,6 +43,7 @@ window.startCapture = async () => {
     frameUrl = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     image.src = frameUrl;
     await image.decode();
+    window.getSelection()?.removeAllRanges();
     await invoke("reveal");
     phase = "selecting";
   } catch (reason) {
@@ -53,6 +54,7 @@ window.startCapture = async () => {
 
 document.addEventListener("pointerdown", event => {
   if (phase !== "selecting" || event.button !== 0) return;
+  event.preventDefault();
   anchor = point(event);
   document.body.setPointerCapture(event.pointerId);
 });

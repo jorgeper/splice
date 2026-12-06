@@ -11,3 +11,4 @@ What changed for the people who use Splice, newest first.
 ### Fixed
 
 - The Mac development bundle now uses a consistent signing identity by default across rebuilds. Capture lets ScreenCaptureKit handle permission requests directly. Splice leaves the system permission prompt visible and puts retry guidance in its menu.
+- Region selection suppresses the Mac web view’s native drag highlight and clears any selection left over from the previous capture.
