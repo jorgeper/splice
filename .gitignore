@@ -12,3 +12,6 @@ secrets*
 /target/
 .DS_Store
 /gen/
+
+/node_modules/
+/ui/tofu/

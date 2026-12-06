@@ -223,3 +223,14 @@ document.addEventListener("keydown",event => {
     if (url) URL.revokeObjectURL(url);
   }
 })();
+
+const appearance = $(".appearance");
+document.addEventListener("pointerdown", event => {
+  if (appearance.open && !appearance.contains(event.target)) appearance.open = false;
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && appearance.open) {
+    appearance.open = false;
+    appearance.querySelector("summary").focus();
+  }
+});

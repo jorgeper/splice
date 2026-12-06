@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Changed
+
+- The annotation editor uses Tofu’s light and dark themes and a compact icon toolbar. Open the palette to change annotation color and size.
+
 ### Added
 
 - Each region opens in its own editor. Add arrows, rectangles, freehand marks, highlights, text, numbered steps, and opaque redactions. Crop or undo edits, then copy the finished image or save a PNG.

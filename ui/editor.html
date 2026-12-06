@@ -1,28 +1,44 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Splice — Editor</title><link rel="stylesheet" href="editor.css"></head>
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice — Editor</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="editor.css">
+</head>
 <body>
-<header>
-  <strong>Splice</strong>
-  <div class="history"><button id="undo" title="Undo (⌘/Ctrl Z)" disabled>Undo</button><button id="redo" title="Redo (⌘/Ctrl Shift Z)" disabled>Redo</button></div>
-  <button id="save" disabled>Save PNG</button><button id="copy" class="primary" disabled>Copy image</button>
+<header class="t-bar solid" aria-label="Capture controls">
+  <div class="tool-group" role="group" aria-label="Annotation tools">
+      <button type="button" class="t-btn icon quiet" data-tool="arrow" aria-pressed="true" aria-label="Arrow" title="Arrow"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#arrow-up-right"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="box" aria-pressed="false" aria-label="Rectangle" title="Rectangle"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#edit"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="highlight" aria-pressed="false" aria-label="Highlight" title="Highlight"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#highlighter"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="text" aria-pressed="false" aria-label="Text" title="Text"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#type"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="step" aria-pressed="false" aria-label="Number" title="Number"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#hash"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="redact" aria-pressed="false" aria-label="Redact" title="Redact"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#eye-off"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" data-tool="crop" aria-pressed="false" aria-label="Crop" title="Crop"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#crop"></use></svg></button>
+  </div>
+  <details class="appearance">
+    <summary class="t-btn icon quiet" aria-label="Annotation color and size" title="Annotation color and size"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#palette"></use></svg></summary>
+    <div class="settings-panel">
+      <label for="color">Color</label><input id="color" type="color" value="#ed483d">
+      <label for="size">Size</label><select id="size" class="t-select"><option value="2">Fine</option><option value="4" selected>Medium</option><option value="8">Bold</option></select>
+    </div>
+  </details>
+  <div class="tool-group history" role="group" aria-label="History">
+      <button type="button" class="t-btn icon quiet" id="undo" disabled aria-label="Undo" title="Undo (⌘/Ctrl Z)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#undo"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" id="redo" disabled aria-label="Redo" title="Redo (⌘/Ctrl Shift Z)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#redo-2"></use></svg></button>
+  </div>
+  <div class="tool-group exports" role="group" aria-label="Export">
+      <button type="button" class="t-btn icon quiet" id="save" disabled aria-label="Save PNG" title="Save PNG (⌘/Ctrl S)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#download"></use></svg></button>
+      <button type="button" class="t-btn icon primary" id="copy" disabled aria-label="Copy image" title="Copy image (⌘/Ctrl C)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#copy"></use></svg></button>
+  </div>
 </header>
-<main>
-  <aside aria-label="Annotation tools">
-    <button data-tool="arrow" aria-pressed="true">Arrow</button><button data-tool="box">Rectangle</button>
-    <button data-tool="pen">Pen</button><button data-tool="highlight">Highlight</button>
-    <button data-tool="text">Text</button><button data-tool="step">Number</button>
-    <button data-tool="redact">Redact</button><button data-tool="crop">Crop</button>
-    <label>Color <input id="color" type="color" value="#ed483d"></label>
-    <label>Size <select id="size"><option value="2">Fine</option><option value="4" selected>Medium</option><option value="8">Bold</option></select></label>
-  </aside>
-  <section id="stage" aria-label="Screenshot canvas"><canvas hidden></canvas></section>
-</main>
+<main id="stage" aria-label="Screenshot canvas"><canvas hidden></canvas></main>
 <footer><span id="status" role="status">Opening capture…</span><output id="dimensions"></output></footer>
-<dialog id="entry"><form method="dialog"><label for="caption">Annotation text</label>
-  <textarea id="caption" rows="3" required></textarea>
-  <div><button type="button" id="cancelText">Cancel</button><button value="add" class="primary">Add text</button></div>
+<dialog class="t-dialog" id="entry"><form method="dialog">
+  <label class="t-dialog-title" for="caption">Annotation text</label>
+  <textarea class="t-textarea" id="caption" rows="3" required></textarea>
+  <div class="t-dialog-acts"><button class="t-btn" type="button" id="cancelText">Cancel</button><button class="t-btn primary" value="add">Add text</button></div>
 </form></dialog>
 <script src="editor.js"></script>
 </body></html>

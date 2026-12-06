@@ -4,6 +4,8 @@ Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs a
 
 ## Try the prototype
 
+Install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.
+
 Build on macOS 14 or later with Rust and Xcode Command Line Tools, or on Windows 11 x64 with Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK, and WebView2. For local Mac testing with an Apple Development certificate, build the signed app with the Tauri 2 CLI and launch that bundle for every test. The macOS configuration automatically signs each bundle with Apple Development. Use the same development team and bundle identifier across builds so macOS can match the existing Screen Recording approval.
 
 ```sh

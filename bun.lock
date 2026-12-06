@@ -1,0 +1,18 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "splice-editor",
+      "devDependencies": {
+        "lucide-static": "0.460.0",
+        "tofu": "github:jorgeper/tofu#v0.8.0",
+      },
+    },
+  },
+  "packages": {
+    "lucide-static": ["lucide-static@0.460.0", "", {}, "sha512-X6pIdg7jVxv7YQ/uR241hwhNiztcAfmj181TbcX7HCxxk/3mGaRtAc6b2ftUvQBufbJE6ehgyzO2uVsa604tWg=="],
+
+    "tofu": ["tofu@github:jorgeper/tofu#9bd554e", {}, "jorgeper-tofu-9bd554e", "sha512-BqTkVL0pE7ZHRVvJOFUUODDvp7RC3bhy5JvqFsafL8tOQJ4Z4FRGpEj4HMWw7kzNerePrg1eDp0u3bXtEx1UQg=="],
+  }
+}
