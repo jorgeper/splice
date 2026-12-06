@@ -29,6 +29,9 @@
       <button type="button" class="t-btn icon primary" id="copy" disabled aria-label="Copy image" title="Copy image (⌘/Ctrl C)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#copy"></use></svg></button>
   </div>
   </div>
+</header>
+<main id="stage" aria-label="Screenshot canvas">
+  <canvas hidden></canvas>
   <section id="options" aria-label="Annotation options" hidden>
     <label title="Color">Color <input id="color" type="color" value="#ed483d"></label>
     <label title="Stroke width">Width <input id="size" type="range" min="1" max="16" step="1" value="4"><output id="weightValue" for="size">4</output></label>
@@ -43,8 +46,7 @@
       <button type="button" id="remove" class="t-btn small icon quiet" aria-label="Delete" title="Delete"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#delete"></use></svg></button>
     </div>
   </section>
-</header>
-<main id="stage" aria-label="Screenshot canvas"><canvas hidden></canvas></main>
+</main>
 <footer><span id="status" role="status">Opening capture…</span><output id="dimensions"></output></footer>
 <dialog class="t-dialog" id="entry"><form method="dialog">
   <label class="t-dialog-title" for="caption">Annotation text</label>

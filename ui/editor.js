@@ -3,6 +3,7 @@ const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const base = new Image();
+const options = $("#options");
 let layers = [];
 const past = [];
 let selectedId = null;
@@ -394,6 +395,11 @@ $("#editText").onclick=()=>{
 };
 document.addEventListener("keydown",event=>{
   if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key==="Escape" && (draft || dragEdit)) {
+    cancelGesture();
+    event.stopImmediatePropagation();
+    return;
+  }
   if (event.key==="Escape" && $("#options").hidden) {
     dragEdit=null; draft=null; selectedId=null; syncInspector(); render();
   } else if (event.key==="Delete" || event.key==="Backspace") {
@@ -468,10 +474,18 @@ function extend(point) {
 }
 canvas.onpointermove = event => {
   if ((!draft && !dragEdit) || event.pointerId !== pointer) return;
+  // The canvas owns pointer capture, so CSS :hover cannot detect this crossing.
+  if (!options.hidden) {
+    const r = options.getBoundingClientRect();
+    const over = event.clientX >= r.left && event.clientX < r.right &&
+      event.clientY >= r.top && event.clientY < r.bottom;
+    options.classList.toggle("drawing-through", over);
+  }
   extend(position(event)); scheduleRender();
 };
 canvas.onpointerup = event => {
   if ((!draft && !dragEdit) || event.pointerId !== pointer) return;
+  options.classList.remove("drawing-through");
   const end = position(event);
   if (dragEdit) {
     const edit = dragEdit;
@@ -491,7 +505,17 @@ canvas.onpointerup = event => {
   if (mark.type === "pen" || (mark.type === "arrow" ? r.w || r.h : r.w && r.h)) add(mark);
   else render();
 };
-canvas.onpointercancel = () => { draft = null; dragEdit = null; render(); };
+function cancelGesture() {
+  draft = null; dragEdit = null;
+  options.classList.remove("drawing-through");
+  render();
+}
+canvas.onlostpointercapture = canvas.onpointercancel = event => {
+  if (event.pointerId === pointer && (draft || dragEdit)) cancelGesture();
+};
+window.addEventListener("blur", () => {
+  if (draft || dragEdit) cancelGesture();
+});
 function openText(mark) {
   textPoint = mark;
   $("#caption").value = mark.value ?? "";
@@ -565,7 +589,8 @@ document.addEventListener("keydown",event => {
 
 function showOptions(open) {
   const visible=open && !$("#appearance").disabled;
-  $("#options").hidden=!visible;
+  options.hidden=!visible;
+  if (!visible) options.classList.remove("drawing-through");
   $("#appearance").setAttribute("aria-expanded",String(visible));
 }
 $("#appearance").onclick=()=>showOptions($("#options").hidden);

@@ -6,7 +6,7 @@ What changed for the people who use Splice, newest first.
 
 ### Changed
 
-- Selecting an annotation opens a compact options strip. Arrows now default to a thin-to-wide taper, with block and classic shapes and a live width slider.
+- Selecting an annotation opens a floating palette over the canvas. It fades when a drawing gesture crosses it and returns to full opacity when the pointer leaves or the gesture ends. Arrows now default to a thin-to-wide taper, with block and classic shapes and a live width slider.
 
 - The annotation editor uses Tofu’s light and dark themes and a compact icon toolbar. Open the palette to change annotation color and size.
 
