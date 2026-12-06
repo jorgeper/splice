@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-06
+
 ### Changed
 
 - Choose Ink, Calligraphy, Fountain pen, Pencil, or Fineliner and switch smoothing on or off for any brush, even after drawing.
