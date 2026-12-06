@@ -6,10 +6,12 @@
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [{
       "label": "capture", "title": "Splice", "visible": false, "focus": false,
       "decorations": false, "shadow": false, "alwaysOnTop": true,
-      "resizable": false, "skipTaskbar": true
+      "resizable": false, "skipTaskbar": true,
+      "transparent": true
     }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:"
