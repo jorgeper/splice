@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod editor;
 mod platform;
 
 use image::RgbaImage;
@@ -115,27 +116,19 @@ fn crop(image: &RgbaImage, r: Region) -> Result<RgbaImage, String> {
     Ok(image::imageops::crop_imm(image, r.x, r.y, r.width, r.height).to_image())
 }
 #[tauri::command]
-fn finish(
+async fn finish(
     window: WebviewWindow,
-    session: State<Session>,
+    session: State<'_, Session>,
     region: Option<Region>,
 ) -> Result<(), String> {
     let shot = session.lock().map_err(error)?.take();
     window.hide().map_err(error)?;
     if let Some(shot) = shot {
-        if let Some(target) = shot.focus {
-            platform::restore(target);
-        }
         if let Some(r) = region {
             let image = crop(&shot.image, r)?;
-            arboard::Clipboard::new()
-                .map_err(error)?
-                .set_image(arboard::ImageData {
-                    width: image.width() as usize,
-                    height: image.height() as usize,
-                    bytes: image.into_raw().into(),
-                })
-                .map_err(error)?;
+            editor::open(window.app_handle(), image, shot.focus)?;
+        } else if let Some(target) = shot.focus {
+            platform::restore(target);
         }
     }
     Ok(())
@@ -172,9 +165,10 @@ fn start(app: &tauri::AppHandle) {
 fn main() {
     tauri::Builder::default()
         .manage(Session::default())
+        .manage(editor::Editors::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![freeze,reveal,finish,report,report_capture])
+        .invoke_handler(tauri::generate_handler![freeze,reveal,finish,report,report_capture,editor::editor_image,editor::export_image])
         .setup(|app| {
             #[cfg(target_os="macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);

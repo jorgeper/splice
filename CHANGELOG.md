@@ -6,6 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Each region opens in its own editor. Add arrows, rectangles, freehand marks, highlights, text, numbered steps, and opaque redactions. Crop or undo edits, then copy the finished image or save a PNG.
+
 - Capture a region of one display with a global shortcut and copy it to the clipboard on macOS and Windows. The development build uses optimized capture and image processing for high-resolution displays.
 
 ### Fixed

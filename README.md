@@ -1,6 +1,6 @@
 # Splice
 
-Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, lets you drag a selection, and copies the original pixels to the clipboard.
+Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image.
 
 ## Try the prototype
 
@@ -19,8 +19,9 @@ cargo run --locked
 
 1. Switch to the app where you want to paste. Move the pointer to the target display.
 2. On Mac press **Command + Option + Shift + S**. On Windows press **Ctrl + Alt + Shift + S**. You can also choose **Capture region** from the Splice menu-bar or tray icon.
-3. Drag either direction and release. Paste into an image editor with **Command + V** or **Ctrl + V**. Escape or a zero-size selection cancels and preserves the clipboard.
-4. Choose **Quit Splice** from the menu to exit.
+3. Drag either direction and release to open a separate editor for the selection. Escape or a zero-size selection cancels. Add arrows, rectangles, pen strokes, highlights, text, numbered markers, or solid redactions. Crop trims the export. Undo and Redo work across all tools.
+4. Choose **Copy image** (Command/Ctrl + C) to return to the previous app and paste, or **Save PNG** (Command/Ctrl + S) to save a flattened image and keep editing. Closing the editor discards its edits.
+5. Choose **Quit Splice** from the menu to exit.
 
 macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or free the shortcut and restart Splice.
 
@@ -28,10 +29,10 @@ macOS may ask for Screen Recording permission on the first capture. Grant Splice
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`. The crop test compares every exported pixel against a synthetic source. The capture backend uses ScreenCaptureKit on macOS and Windows.Graphics.Capture on Windows via xcap.
 
-For the desktop check, open a 200 × 100 pixel target with distinct edge colors in an editor at one image pixel per physical screen pixel. Capture just the target, paste into a new image, and compare dimensions and all four edges. Repeat on a secondary display placed left of the primary. Check a reversed drag, Escape after starting a drag, and a second capture without restarting. Verify that the previous app regains focus and can paste immediately.
+For the desktop check, open a 200 × 100 pixel target with distinct edge colors in an editor at one image pixel per physical screen pixel. Capture just the target, choose **Copy image**, paste into a new image, and compare dimensions and all four edges. Repeat on a secondary display placed left of the primary. Check a reversed drag, Escape after starting a drag, and a second capture without restarting. Verify that the previous app regains focus and can paste immediately.
 
 ### Prototype verification so far
 
-- Apple Silicon, macOS 27.2.1, two 2× displays. The debug app built and started. This development session lacked Screen Recording permission, so live capture, focus restoration, and clipboard paste remain to be checked.
+- Apple Silicon, macOS 27.2.1, two 2× displays. The signed region-capture prototype was tried on this Mac. The new editor loaded a synthetic capture in a native window and preserved its dimensions and sampled pixel.
 - Windows x64. The executable cross-built on the Mac. Interactive Windows verification requires a Windows desktop.
-- The overlay passed simulated forward and reverse drags, repeated capture, and cancellation at 125% and 200% display scale. These checks used a synthetic image with a simulated native bridge.
+- The overlay passed simulated forward and reverse drags, repeated capture, and cancellation at 125% and 200% display scale. Editor checks also exercised every drawing tool, crop, undo/redo, and flattened PNG output for Copy and Save. The browser checks used synthetic images and a simulated native bridge.
