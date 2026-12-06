@@ -2,6 +2,8 @@
 
 Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image.
 
+[GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Latest tagged source (v0.1.0)](https://github.com/jorgeper/splice/tree/v0.1.0)
+
 ## Try the prototype
 
 Install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.
