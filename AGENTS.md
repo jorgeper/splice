@@ -11,8 +11,9 @@ They read this table. `spacemonkey-setup` wrote it; change a row by hand when it
 |---|---|
 | Kind | client app |
 | Worktrees | `../splice-work/<slug>` (beside the main checkout), on the branch `work/<slug>` |
-| Check before landing | none yet |
+| Check before landing | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, then `cargo test --locked` |
+| Try a change | `cargo run --locked` |
 | Channels | alpha, beta, stable |
-| Version is kept in | the tag |
+| Version is kept in | the tag, Cargo.toml and tauri.conf.json |
 | Release | push the tag. Nothing builds the release files yet. |
 | Deploy | none |

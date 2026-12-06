@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Splice",
+  "version": "0.1.0-alpha.1",
+  "identifier": "com.jorgeper.splice",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "capture", "title": "Splice", "visible": false, "focus": false,
+      "decorations": false, "shadow": false, "alwaysOnTop": true,
+      "resizable": false, "skipTaskbar": true
+    }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:"
+    }
+  },
+  "bundle": { "active": true, "icon": ["icons/icon.png", "icons/icon.ico"], "macOS": {"minimumSystemVersion":"14.0"} }
+}

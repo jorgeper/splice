@@ -11,3 +11,4 @@ secrets*
 *.kdbx
 /target/
 .DS_Store
+/gen/
