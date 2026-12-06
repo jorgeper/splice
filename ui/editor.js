@@ -8,7 +8,8 @@ const past = [];
 let selectedId = null;
 let nextId = 1;
 let dragEdit;
-const defaults = { color: "#ed483d", weight: 4, style: "solid", ends: "tip" };
+let widthPreview;
+const defaults = { color: "#ed483d", weight: 4, style: "solid", ends: "tip", shape: "tapered" };
 const future = [];
 const instructions = {
   select: "Click a mark to edit it. Option/Alt-click cycles overlapping marks.",
@@ -42,6 +43,14 @@ function draw(mark) {
   if (mark.style === "dotted") ctx.setLineDash([0,size*2.5]);
   switch (mark.type) {
     case "arrow": {
+      const outline = arrowOutline(mark);
+      if (outline.length) {
+        ctx.beginPath();
+        ctx.moveTo(outline[0].x,outline[0].y);
+        for (const p of outline.slice(1)) ctx.lineTo(p.x,p.y);
+        ctx.closePath(); ctx.fill();
+        break;
+      }
       ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
       ctx.setLineDash([]);
       for (const [left, tip, right] of arrowHeads(mark)) {
@@ -95,10 +104,10 @@ function render() {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save(); ctx.translate(-viewport.x,-viewport.y);
   ctx.drawImage(base,0,0);
-  for (const mark of layers) if (mark.type !== "crop") draw(dragEdit?.original.id === mark.id ? dragEdit.preview : mark);
+  for (const mark of layers) if (mark.type !== "crop") draw(dragEdit?.original.id === mark.id ? dragEdit.preview : widthPreview?.id === mark.id ? widthPreview : mark);
   if (draft) draw(draft);
   const selected = selectedMark();
-  if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? selected);
+  if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? widthPreview ?? selected);
   ctx.restore();
   $("#dimensions").textContent = viewport.w+" × "+viewport.h+" px";
   $("#undo").disabled = busy || !past.length;
@@ -124,6 +133,7 @@ function commit(next) {
 function add(mark) {
   selectedId = mark.type === "crop" ? null : mark.id;
   commit([...layers, mark]);
+  showOptions(selectedId !== null);
 }
 function replace(mark) {
   commit(layers.map(item => item.id === mark.id ? mark : item));
@@ -160,6 +170,36 @@ function arrowHeads(mark) {
     return [left,tip.b,right];
   });
 }
+// Build the filled silhouette in shaft coordinates, then rotate it into image space.
+function arrowOutline({a,b,size,shape,ends}) {
+  if (!shape || shape === "classic") return [];
+  const dx=b.x-a.x, dy=b.y-a.y, length=Math.hypot(dx,dy);
+  if (!length) return [];
+  const double=ends === "both", headed=ends !== "none";
+  const head=Math.min(size*6,length*(double ? .28 : .42));
+  const wing=Math.min(size*2.7,head*.59);
+  const shaft=Math.min(size*(shape === "tapered" ? .96 : .58),length*.12);
+  const tail=shape === "tapered" ? shaft*.12 : shaft;
+  const points=[];
+  if (double) points.push([0,0],[head,wing],[head*.83,shaft],[length/2,tail]);
+  else points.push([0,tail]);
+  if (headed) points.push([length-head*.83,shaft],[length-head,wing],[length,0]);
+  else points.push([length,shaft]);
+  const upper=points.slice();
+  for (const [x,y] of upper.reverse()) if (y!==0) points.push([x,-y]);
+  return points.map(([x,y])=>({x:a.x+(x*dx-y*dy)/length,y:a.y+(x*dy+y*dx)/length}));
+}
+
+function nearPolygon(p,outline,tolerance) {
+  let inside=false;
+  for (let i=0,j=outline.length-1;i<outline.length;j=i++) {
+    const a=outline[j], b=outline[i];
+    if (segmentDistance(p,a,b)<=tolerance) return true;
+    if ((a.y>p.y)!==(b.y>p.y) && p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x) inside=!inside;
+  }
+  return inside;
+}
+
 function extent(mark) {
   const {a,b,size} = mark;
   if (mark.type === "step") {
@@ -176,7 +216,7 @@ function extent(mark) {
     return {x:a.x,y:a.y,w,h:lines.length*size*6};
   }
   if (mark.type === "pen" || mark.type === "arrow") {
-    const points = mark.type === "pen" ? mark.points : [b,...arrowHeads(mark).flat()];
+    const points = mark.type === "pen" ? mark.points : [b,...(mark.shape && mark.shape !== "classic" ? arrowOutline(mark) : arrowHeads(mark).flat())];
     let left=a.x, right=a.x, top=a.y, bottom=a.y;
     for (const p of points) {
       left=Math.min(left,p.x); right=Math.max(right,p.x);
@@ -196,6 +236,8 @@ function hitTest(mark,p,tolerance) {
   const {a,b} = mark;
   const reach = tolerance + mark.size/2;
   if (mark.type === "arrow") {
+    const outline=arrowOutline(mark);
+    if (outline.length) return nearPolygon(p,outline,tolerance);
     return segmentDistance(p,a,b)<=reach || arrowHeads(mark).some(([left,tip,right]) => segmentDistance(p,left,tip)<=reach || segmentDistance(p,tip,right)<=reach);
   }
   if (mark.type === "pen") {
@@ -266,36 +308,59 @@ function syncInspector() {
   const mark=selectedMark();
   const current=mark ?? defaults;
   const type=mark?.type ?? tool;
+  widthPreview=undefined;
   $("#color").value=current.color;
   $("#size").value=String(current.weight);
+  $("#weightValue").value=String(current.weight);
   $("#lineStyle").value=current.style;
   $("#ends").value=current.ends;
-  $("#ends").hidden=type!=="arrow";
-  $('label[for="ends"]').hidden=type!=="arrow";
-  $("#color").disabled=["crop","redact","select"].includes(type);
-  $("#size").disabled=["crop","redact","highlight","select"].includes(type);
-  $("#lineStyle").disabled=!hasStroke(type);
+  $("#shape").value=current.shape ?? "classic";
+  const fields = {
+    color: !["crop","redact","select"].includes(type),
+    size: !["crop","redact","highlight","select"].includes(type),
+    shape: type === "arrow",
+    lineStyle: hasStroke(type) && (type !== "arrow" || $("#shape").value === "classic"),
+    ends: type === "arrow",
+    numberValue: mark?.type === "step"
+  };
+  for (const [id, visible] of Object.entries(fields)) {
+    document.getElementById(id).closest("label").hidden=!visible;
+  }
   $("#layerActions").hidden=!mark;
   $("#editText").hidden=type!=="text";
-  $("#numberValue").hidden=mark?.type!=="step";
-  $('label[for="numberValue"]').hidden=mark?.type!=="step";
-  if (type==="step" && mark) $("#numberValue").value=String(mark.number);
+  if (fields.numberValue) $("#numberValue").value=String(mark.number);
+  $("#appearance").disabled=!mark && !Object.values(fields).some(Boolean);
+  if ($("#appearance").disabled) showOptions(false);
   const drawable=layers.filter(item=>item.type!=="crop");
   $("#backward").disabled=drawable[0]===mark;
   $("#forward").disabled=drawable.at(-1)===mark;
-  $("#status").textContent=mark ? "Drag to move · Palette to edit · Delete to remove" : instructions[tool];
+  $("#status").textContent=mark ? "Drag to move · Delete to remove" : instructions[tool];
 }
 function setProperty(key,value) {
   if (busy || dragEdit || draft) return;
   const mark=selectedMark();
-  if (!mark) { defaults[key]=value; return; }
+  if (!mark) { defaults[key]=value; syncInspector(); return; }
   if (mark[key]===value) return;
   const edited={...mark,[key]:value};
   if (key==="weight") edited.size=mark.size*value/mark.weight;
   replace(edited);
 }
 $("#color").onchange=event=>setProperty("color",event.target.value);
-$("#size").onchange=event=>setProperty("weight",Number(event.target.value));
+$("#size").oninput=event=>{
+  const weight=Number(event.target.value);
+  $("#weightValue").value=String(weight);
+  const mark=selectedMark();
+  if (mark) {
+    widthPreview={...mark,weight,size:mark.size*weight/mark.weight};
+    render();
+  }
+};
+$("#size").onchange=event=>{
+  widthPreview=undefined;
+  setProperty("weight",Number(event.target.value));
+  render();
+};
+$("#shape").onchange=event=>setProperty("shape",event.target.value);
 $("#lineStyle").onchange=event=>setProperty("style",event.target.value);
 $("#ends").onchange=event=>setProperty("ends",event.target.value);
 $("#numberValue").onchange=event=>{
@@ -324,12 +389,12 @@ $("#remove").onclick=removeSelected;
 $("#backward").onclick=()=>reorder(-1);
 $("#forward").onclick=()=>reorder(1);
 $("#editText").onclick=()=>{
-  $(".appearance").open=false;
+  showOptions(false);
   openText(selectedMark());
 };
 document.addEventListener("keydown",event=>{
   if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (event.key==="Escape" && !$(".appearance").open) {
+  if (event.key==="Escape" && $("#options").hidden) {
     dragEdit=null; draft=null; selectedId=null; syncInspector(); render();
   } else if (event.key==="Delete" || event.key==="Backspace") {
     event.preventDefault(); removeSelected();
@@ -359,6 +424,7 @@ for (const button of document.querySelectorAll("[data-tool]")) {
     activateTool(button.dataset.tool);
     drawingArmed = tool !== "select";
     syncInspector();
+    showOptions(!$("#appearance").disabled);
     render();
   };
 }
@@ -415,6 +481,7 @@ canvas.onpointerup = event => {
       transformed.type !== "arrow" && (transformed.a.x === transformed.b.x || transformed.a.y === transformed.b.y));
     if (!collapsed && (end.x !== edit.origin.x || end.y !== edit.origin.y)) replace(transformed);
     else render();
+    showOptions(true);
     return;
   }
   if (end.x !== draft.b.x || end.y !== draft.b.y) extend(end);
@@ -486,6 +553,7 @@ document.addEventListener("keydown",event => {
     url = URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
     base.src = url; await base.decode();
     render(); canvas.hidden = false;
+    syncInspector();
     $("#copy").disabled = $("#save").disabled = false;
     $("#status").textContent = instructions[tool];
   } catch (error) {
@@ -495,13 +563,15 @@ document.addEventListener("keydown",event => {
   }
 })();
 
-const appearance = $(".appearance");
-document.addEventListener("pointerdown", event => {
-  if (appearance.open && !appearance.contains(event.target)) appearance.open = false;
-});
-document.addEventListener("keydown", event => {
-  if (event.key === "Escape" && appearance.open) {
-    appearance.open = false;
-    appearance.querySelector("summary").focus();
+function showOptions(open) {
+  const visible=open && !$("#appearance").disabled;
+  $("#options").hidden=!visible;
+  $("#appearance").setAttribute("aria-expanded",String(visible));
+}
+$("#appearance").onclick=()=>showOptions($("#options").hidden);
+document.addEventListener("keydown",event=>{
+  if (event.key==="Escape" && !$("#options").hidden && !$("#entry").open) {
+    showOptions(false);
+    $("#appearance").focus();
   }
 });
