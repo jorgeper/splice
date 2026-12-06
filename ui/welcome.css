@@ -1,17 +1,36 @@
+/* The walkthrough is read once, in a small window: its text sits a step
+   below the rest of Splice so every step fits without scrolling. */
+:root {
+  --t-text-xs: 11px;
+  --t-text-sm: 12px;
+  --t-text-md: 12px;
+  --t-text-base: 14px;
+  --t-text-lg: 17px;
+  --t-text-xl: 22px;
+}
+/* The buttons stay pinned to the bottom of the window. Only a step's own
+   content scrolls, if the window is made smaller than it. */
+html, body { height: 100%; }
+body { min-height: 0; overflow: hidden; }
 .welcome {
   display: flex;
   flex-direction: column;
   gap: var(--t-3);
-  min-height: 100vh;
+  height: 100%;
   box-sizing: border-box;
-  padding-block-end: var(--t-4);
+  padding-block-end: var(--t-3);
 }
-.welcome > section { flex: 1; }
+.welcome > section {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
 .welcome > section > p { line-height: 1.5; }
 .welcome > section > .t-group { margin-block-start: var(--t-4); }
-.welcome .t-page-title { margin-block: var(--t-4) var(--t-3); }
+.welcome .t-page-title { margin-block: var(--t-3) var(--t-3); }
 .welcome .status { min-height: 2.25em; }
 .welcome-nav {
+  flex: none;
   padding-block-start: var(--t-3);
   border-top: 0.5px solid var(--t-hair);
 }

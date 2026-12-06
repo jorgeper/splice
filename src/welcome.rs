@@ -17,8 +17,8 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
             let window =
                 WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("welcome.html".into()))
                     .title("Welcome to Splice")
-                    .inner_size(620., 640.)
-                    .min_inner_size(460., 520.)
+                    .inner_size(700., 720.)
+                    .min_inner_size(520., 560.)
                     .center()
                     .build()
                     .map_err(error)?;
