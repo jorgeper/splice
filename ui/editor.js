@@ -15,7 +15,8 @@ const defaults = { color: "#ed483d", weight: 4, brush: "ink", smooth: true, styl
 // properties without overwriting one another's settings.
 const preferencePrefix = "splice.tool.v1.";
 // Shapes keep their geometric look until a brush is chosen for them.
-const typeDefaults = { box: { brush: "fineliner" }, arrow: { brush: "fineliner" } };
+// A pen stroke is a plain line until an arrowhead is chosen for it.
+const typeDefaults = { box: { brush: "fineliner" }, arrow: { brush: "fineliner" }, pen: { ends: "none" } };
 function toolSettings(type) {
   const settings = {...defaults, ...typeDefaults[type]};
   for (const key of Object.keys(defaults)) {
@@ -76,12 +77,88 @@ function penCenterline({a,points,smooth}) {
   return path;
 }
 
+// Distance along a sampled path, for placing dashes and aiming arrowheads.
+function pathLengths(points) {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    lengths.push(lengths[i-1] + Math.hypot(points[i].x-points[i-1].x,points[i].y-points[i-1].y));
+  }
+  return lengths;
+}
+function pointAlong(points,lengths,distance) {
+  let i = 1;
+  while (i < points.length-1 && lengths[i] < distance) i++;
+  const p = points[i-1], q = points[i] ?? p, span = lengths[i]-lengths[i-1];
+  const t = span ? Math.max(0,Math.min(1,(distance-lengths[i-1])/span)) : 0;
+  return {x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t};
+}
+function slicePath(points,lengths,from,to) {
+  const inner = points.filter((_,i) => lengths[i] > from && lengths[i] < to);
+  return [pointAlong(points,lengths,from),...inner,pointAlong(points,lengths,to)];
+}
+function dashSegments(points,lengths,[on,off],headed) {
+  const total = lengths.at(-1), segments = [];
+  let end = 0;
+  for (let start = 0; start <= total; start += on+off) {
+    end = Math.min(start+on,total);
+    segments.push(on ? slicePath(points,lengths,start,end) : [pointAlong(points,lengths,start)]);
+  }
+  // Finish on ink so an arrowhead never floats past a gap.
+  const last = Math.max(end+off*.4,total-on*.6);
+  if (headed && on && last < total) segments.push(slicePath(points,lengths,last,total));
+  return segments;
+}
+// Aim each head along the last stretch of the stroke. The final samples
+// alone jitter too much to give the direction of travel.
+function penHeads(mark,points,lengths) {
+  const total = lengths.at(-1);
+  if (!total || !mark.ends || mark.ends === "none") return [];
+  const back = Math.min(total,mark.size*6);
+  const head = (tip,from) => {
+    const reach = Math.hypot(tip.x-from.x,tip.y-from.y);
+    if (!reach) return null;
+    // Size the head for the whole stroke, as the straight arrow does for its shaft.
+    const tail = {x:tip.x-(tip.x-from.x)*total/reach,y:tip.y-(tip.y-from.y)*total/reach};
+    const [left,right] = arrowWings({a:tail,b:tip,size:mark.size});
+    return [left,tip,right];
+  };
+  const heads = [head(points.at(-1),pointAlong(points,lengths,total-back))];
+  if (mark.ends === "both") heads.push(head(points[0],pointAlong(points,lengths,back)));
+  return heads.filter(Boolean);
+}
+
 const penGeometry = new WeakMap();
 function penShape(mark) {
   const cached = penGeometry.get(mark);
   if (cached) return cached;
   const filled = ["ink","calligraphy","fountain"].includes(mark.brush);
-  const shape = { filled, path: filled ? window.inkOutline(mark) : penCenterline(mark) };
+  const points = [mark.a,...mark.points], lengths = pathLengths(points);
+  const tips = penHeads(mark,points,lengths);
+  let path, heads = null;
+  if (filled) {
+    // A nib stroke is a filled outline, so each dash and each arrowhead
+    // is outlined as a short stroke of its own.
+    const dash = mark.style === "dashed" ? [mark.size*4,mark.size*3] : mark.style === "dotted" ? [0,mark.size*3] : null;
+    if (dash) {
+      path = new Path2D();
+      for (const [a,...rest] of dashSegments(points,lengths,dash,tips.length > 0)) {
+        path.addPath(window.inkOutline({...mark,a,points:rest}));
+      }
+    } else path = window.inkOutline(mark);
+    for (const tip of tips) {
+      const [a,...rest] = traceLine(tip,mark.size);
+      path.addPath(window.inkOutline({a,points:rest,size:mark.size,brush:mark.brush,smooth:true}));
+    }
+  } else {
+    path = penCenterline(mark);
+    if (tips.length) {
+      heads = new Path2D();
+      for (const [left,tip,right] of tips) {
+        heads.moveTo(left.x,left.y); heads.lineTo(tip.x,tip.y); heads.lineTo(right.x,right.y);
+      }
+    }
+  }
+  const shape = { filled, path, heads, tips: tips.flat() };
   // Only the active draft changes in place. Committed layers are immutable.
   if (mark !== draft) penGeometry.set(mark,shape);
   return shape;
@@ -202,9 +279,12 @@ function draw(mark) {
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "pen":
       if (mark.points.length) {
-        const {filled,path} = penShape(mark);
+        const {filled,path,heads} = penShape(mark);
         if (filled) ctx.fill(path);
-        else ctx.stroke(path);
+        else {
+          ctx.stroke(path);
+          if (heads) { ctx.setLineDash([]); ctx.stroke(heads); }
+        }
       } else {
         ctx.beginPath(); ctx.arc(a.x,a.y,ctx.lineWidth/2,0,2*Math.PI); ctx.fill();
       }
@@ -353,7 +433,7 @@ function extent(mark) {
   }
   if (mark.type === "pen" || mark.type === "arrow") {
     const outline = mark.type === "arrow" ? arrowOutline(mark) : [];
-    const points = mark.type === "pen" ? mark.points : [b,...(outline.length ? outline : arrowHeads(mark).flat())];
+    const points = mark.type === "pen" ? [...mark.points,...(mark.points.length ? penShape(mark).tips : [])] : [b,...(outline.length ? outline : arrowHeads(mark).flat())];
     let left=a.x, right=a.x, top=a.y, bottom=a.y;
     for (const p of points) {
       left=Math.min(left,p.x); right=Math.max(right,p.x);
@@ -381,10 +461,11 @@ function hitTest(mark,p,tolerance) {
     if (!mark.points.length) return Math.hypot(p.x-a.x,p.y-a.y)<=reach;
     ctx.save();
     ctx.resetTransform();
-    const {filled,path} = penShape(mark);
+    const {filled,path,heads} = penShape(mark);
     ctx.lineWidth = 2*(filled ? tolerance : reach);
     ctx.lineCap = ctx.lineJoin = "round";
-    const hit = (filled && ctx.isPointInPath(path,p.x,p.y)) || ctx.isPointInStroke(path,p.x,p.y);
+    const hit = (filled && ctx.isPointInPath(path,p.x,p.y)) || ctx.isPointInStroke(path,p.x,p.y) ||
+      (heads !== null && ctx.isPointInStroke(heads,p.x,p.y));
     ctx.restore();
     return hit;
   }
@@ -463,8 +544,8 @@ function syncInspector() {
     shape: type === "arrow" && brush === "fineliner",
     brush: hasStroke(type),
     smooth: type === "pen",
-    lineStyle: hasStroke(type) && (brush === "fineliner" || brush === "pencil") && (type !== "arrow" || brush === "pencil" || $("#shape").value === "classic"),
-    ends: type === "arrow",
+    lineStyle: hasStroke(type) && (type === "pen" || brush === "fineliner" || brush === "pencil") && (type !== "arrow" || brush === "pencil" || $("#shape").value === "classic"),
+    ends: type === "arrow" || type === "pen",
     numberValue: mark?.type === "step"
   };
   for (const [id, visible] of Object.entries(fields)) {

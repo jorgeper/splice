@@ -6,6 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Draw a freehand arrow with the pen. The palette's Ends menu puts an arrowhead on one or both ends of a pen stroke, and Line makes the stroke dashed or dotted with any brush.
+
 - Rectangles and arrows can use the pen's brushes. Choose Ink, Calligraphy, Fountain pen or Pencil in the palette to give a shape a hand-drawn line, before or after drawing it. Fineliner keeps the plain line and the arrow shapes.
 
 - Capture the whole display under the pointer with Capture entire screen in the Splice menu or its own shortcut (Command/Ctrl + Option/Alt + Shift + F), which you can change in Settings. It opens the editor or copies straight to the clipboard, and saves automatically, just like a region capture.
