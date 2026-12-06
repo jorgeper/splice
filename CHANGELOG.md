@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.1.0 - 2026-12-05
+
 ### Changed
 
 - Selecting an annotation opens a floating palette over the canvas. It fades when a drawing gesture crosses it and returns to full opacity when the pointer leaves or the gesture ends. Arrows now default to a thin-to-wide taper, with block and classic shapes and a live width slider.

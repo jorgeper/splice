@@ -3587,7 +3587,7 @@ dependencies = [
 
 [[package]]
 name = "splice"
-version = "0.1.0-alpha.1"
+version = "0.1.0"
 dependencies = [
  "arboard",
  "core-graphics",
