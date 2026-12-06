@@ -16,5 +16,5 @@ They read this table. `spacemonkey-setup` wrote it; change a row by hand when it
 | Try a change | On macOS, build and open the signed development bundle as described in README.md. On Windows, use `cargo run --locked`. |
 | Channels | alpha, beta, stable |
 | Version is kept in | the tag, Cargo.toml and tauri.conf.json |
-| Release | push the tag. Nothing builds the release files yet. |
+| Release | push the tag. The `release` workflow builds `Splice_<X.Y.Z>_x64-setup.exe` and `Splice_<X.Y.Z>_aarch64.dmg` and publishes them on the tag's GitHub release. |
 | Deploy | none |

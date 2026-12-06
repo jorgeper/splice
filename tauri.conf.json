@@ -17,5 +17,13 @@
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:"
     }
   },
-  "bundle": { "active": true, "icon": ["icons/icon.png", "icons/icon.ico"], "macOS": {"minimumSystemVersion":"14.0"} }
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "app", "dmg"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "category": "Utility",
+    "shortDescription": "Screenshots you can mark up",
+    "macOS": { "minimumSystemVersion": "14.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
 }

@@ -6,6 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Install Splice from a release: a Windows installer that adds Splice to the Start menu and to Installed apps, and a Mac disk image. Uninstall Splice… in the menu removes Splice and its settings, and always keeps your screenshots.
+
 - Draw a freehand arrow with the pen. The palette's Ends menu puts an arrowhead on one or both ends of a pen stroke, and Line makes the stroke dashed or dotted with any brush.
 
 - Rectangles and arrows can use the pen's brushes. Choose Ink, Calligraphy, Fountain pen or Pencil in the palette to give a shape a hand-drawn line, before or after drawing it. Fineliner keeps the plain line and the arrow shapes.

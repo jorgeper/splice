@@ -2,6 +2,7 @@
 mod editor;
 mod platform;
 mod settings;
+mod uninstall;
 
 use image::RgbaImage;
 use std::{io::Cursor, sync::Mutex, time::Duration};
@@ -278,6 +279,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 alert(app, e);
             }
         }
+        "uninstall" => uninstall::start(app),
         "quit" => app.exit(0),
         _ => {}
     }
@@ -322,6 +324,8 @@ fn main() {
                 .text("folder", "Open screenshot folder")
                 .separator()
                 .text("settings", "Settings…")
+                .text("uninstall", "Uninstall Splice…")
+                .separator()
                 .text("quit", "Quit Splice")
                 .build()?;
             app.manage(Menu { capture, copy_last });

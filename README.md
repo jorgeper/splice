@@ -4,9 +4,18 @@ Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs a
 
 [GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Latest release (v0.2.0)](https://github.com/jorgeper/splice/releases/tag/v0.2.0)
 
+## Install
+
+Download the newest release from [GitHub Releases](https://github.com/jorgeper/splice/releases).
+
+- **Windows:** run `Splice_<version>_x64-setup.exe`. It installs Splice for your user only, with no administrator prompt, and adds it to the Start menu. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**.
+- **Mac (Apple Silicon):** open `Splice_<version>_aarch64.dmg` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open: choose **Open Anyway** in System Settings under Privacy & Security. Splice asks for Screen Recording on the first capture, and again after each update.
+
+To remove Splice, choose **Uninstall Splice…** from its menu. On Windows that starts the uninstaller, which is also in **Settings › Apps › Installed apps** and can delete Splice's settings too. On a Mac, Splice moves itself to the Trash and removes its settings, its login item and its Screen Recording permission. Your screenshots are always kept.
+
 ## Try the prototype
 
-Install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.
+To build Splice from source, install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.
 
 Build on macOS 14 or later with Rust and Xcode Command Line Tools, or on Windows 11 x64 with Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK, and WebView2. For local Mac testing with an Apple Development certificate, build the signed app with the Tauri 2 CLI and launch that bundle for every test. The macOS configuration automatically signs each bundle with Apple Development. Use the same development team and bundle identifier across builds so macOS can match the existing Screen Recording approval.
 
@@ -27,9 +36,13 @@ cargo run --locked
 4. Choose **Copy image** (Command/Ctrl + C) to return to the previous app and paste, or **Save PNG** (Command/Ctrl + S) to save a flattened image and keep editing. Closing the editor discards its edits.
 5. Choose **Copy last image** from the menu to put the most recent screenshot back on the clipboard, with your annotations if you copied or saved it from the editor. **Open screenshot folder** opens the folder automatic saving writes to.
 6. Choose **Settings…** from the menu to change either capture shortcut, skip the editor and copy each capture straight to the clipboard, save every screenshot automatically, pick the screenshot folder (by default a Splice folder in Pictures), or open Splice at login. Changes apply at once.
-7. Choose **Quit Splice** from the menu to exit.
+7. Choose **Quit Splice** from the menu to exit, or **Uninstall Splice…** to remove it.
 
 macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or pick another shortcut in Settings.
+
+## Build the installers
+
+Pushing a version tag runs the `release` workflow, which builds the Windows installer and the Mac disk image and attaches them to that tag's GitHub release. Run the workflow by hand from the Actions tab to build both without releasing anything. To build the Windows installer locally, run `bunx @tauri-apps/cli@2 build --bundles nsis`; it is written to `target/release/bundle/nsis`.
 
 ## Verify a build
 

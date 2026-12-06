@@ -1,0 +1,129 @@
+# Builds Splice's installers and attaches them to the GitHub release.
+#
+# A pushed tag (vX.Y.Z, or vX.Y.Z-alpha.N and the like) builds the Windows
+# installer and the Mac disk image, then publishes them on that tag's
+# release; a tag with a channel is marked as a pre-release. Run it by hand
+# (Actions › release › Run workflow) to build both as workflow artifacts and
+# release nothing.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the version in the code
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          want="${want%%-*}"
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          conf=$(sed -n 's/^ *"version": "\(.*\)",*$/\1/p' tauri.conf.json | head -1)
+          fail=0
+          [ "$cargo" = "$want" ] || { echo "::error::Cargo.toml has $cargo, the tag is $want"; fail=1; }
+          [ "$conf" = "$want" ] || { echo "::error::tauri.conf.json has $conf, the tag is $want"; fail=1; }
+          exit $fail
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+            files: target/release/bundle/nsis/*-setup.exe
+            args: ''
+          # Apple Silicon only, like Splice itself. The runner has no Apple
+          # certificate, so the app is signed ad hoc.
+          - os: macos-latest
+            bundles: app,dmg
+            files: target/release/bundle/dmg/*.dmg
+            args: --config '{"bundle":{"macOS":{"signingIdentity":"-"}}}'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      # The toolchain the checks before landing run with.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: '1.96.1'
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: bun install --frozen-lockfile
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - name: Build the installer
+        shell: bash
+        run: bunx @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} ${{ matrix.args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: splice-${{ runner.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: One installer for each system
+        run: |
+          ls -l assets
+          [ "$(ls assets/*-setup.exe | wc -l)" -eq 1 ] || { echo "::error::expected one Windows installer"; exit 1; }
+          [ "$(ls assets/*.dmg | wc -l)" -eq 1 ] || { echo "::error::expected one disk image"; exit 1; }
+      - name: Release notes
+        run: |
+          version="${TAG#v}"
+          # The changelog's section for this version. A stable release promoted
+          # from a pre-release has none of its own.
+          awk -v heading="## $version " '
+            index($0, heading) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md > changes.md
+          {
+            echo "## Install"
+            echo
+            echo "- **Windows:** download \`Splice_${version%%-*}_x64-setup.exe\` and run it. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**. Remove Splice in **Settings › Apps › Installed apps**, or with **Uninstall Splice…** in its tray menu."
+            echo "- **Mac (Apple Silicon):** open \`Splice_${version%%-*}_aarch64.dmg\` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open: choose **Open Anyway** in **System Settings › Privacy & Security**. Splice asks for Screen Recording on the first capture, and again after each update. Remove it with **Uninstall Splice…** in its menu."
+            echo
+            if [ -s changes.md ]; then
+              echo "## What changed"
+              cat changes.md
+            else
+              echo "This is the same build as the pre-releases of ${version%%-*}; their notes list what changed."
+            fi
+          } > notes.md
+          cat notes.md
+      - name: Publish
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+          else
+            channel=()
+            case "$TAG" in *-*) channel=(--prerelease) ;; esac
+            gh release create "$TAG" assets/* --verify-tag --title "Splice ${TAG#v}" \
+              --notes-file notes.md "${channel[@]}"
+          fi
