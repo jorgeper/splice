@@ -2,14 +2,31 @@
 
 Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image.
 
-[GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Latest release (v0.2.0)](https://github.com/jorgeper/splice/releases/tag/v0.2.0)
+[GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Newest release (v0.3.0-alpha.1)](https://github.com/jorgeper/splice/releases/tag/v0.3.0-alpha.1) · [Latest stable release (v0.2.0)](https://github.com/jorgeper/splice/releases/tag/v0.2.0)
 
 ## Install
 
-Download the newest release from [GitHub Releases](https://github.com/jorgeper/splice/releases).
+Download the newest release from [GitHub Releases](https://github.com/jorgeper/splice/releases). The newest is [v0.3.0-alpha.1](https://github.com/jorgeper/splice/releases/tag/v0.3.0-alpha.1), an alpha: the first release with installers.
 
-- **Windows:** run `Splice_<version>_x64-setup.exe`. It installs Splice for your user only, with no administrator prompt, and adds it to the Start menu. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**.
-- **Mac (Apple Silicon):** open `Splice_<version>_aarch64.dmg` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open: choose **Open Anyway** in System Settings under Privacy & Security. Splice asks for Screen Recording on the first capture, and again after each update.
+| System | File |
+| --- | --- |
+| Windows (x64) | `Splice_<version>_x64-setup.exe` |
+| Mac (Apple Silicon) | `Splice_<version>_aarch64.dmg` |
+
+- **Windows:** run the installer. It installs Splice for your user only, with no administrator prompt, and adds it to the Start menu. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**.
+- **Mac:** open the disk image and drag Splice to Applications. Then see the first launch below.
+
+### First launch on a Mac
+
+Splice is not signed with a Developer ID or notarized yet, so macOS blocks the first open of a downloaded copy. Depending on your macOS version, the message says Apple could not verify that Splice is free of malware, or even that Splice is damaged and can't be opened. Neither means the download is broken. Choose **Done** or **Cancel**, not Move to Trash, then clear the quarantine flag in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Splice.app
+```
+
+Then open Splice again. When your macOS offers it, **Open Anyway** in System Settings under Privacy & Security works too. This is needed once for each download.
+
+Splice asks for Screen Recording on the first capture. Each new version asks again, because each build is signed differently.
 
 The first time Splice starts, a walkthrough explains how it works and sets it up: the Screen Recording permission on a Mac, the capture shortcuts, what happens after a capture and where screenshots are saved, and a first capture to try. Skip it at any step, and open it again from **Settings…** under General.
 
@@ -55,5 +72,6 @@ For the desktop check, open a 200 × 100 pixel target with distinct edge colors 
 ### Prototype verification so far
 
 - Apple Silicon, macOS 27.2.1, two 2× displays. The signed region-capture prototype was tried on this Mac. The new editor loaded a synthetic capture in a native window and preserved its dimensions and sampled pixel.
-- Windows x64. The executable cross-built on the Mac. Interactive Windows verification requires a Windows desktop.
+- Windows 11 x64. Region capture, the editor's brushes, freehand arrows and selection, the installer and the first-run walkthrough were tried by hand in Windows builds.
+- v0.3.0-alpha.1. The release workflow built, linted and tested both installers on GitHub's Windows and Mac runners. The disk image, Uninstall Splice and the walkthrough's permission step have not been tried on a Mac yet.
 - The overlay passed simulated forward and reverse drags, repeated capture, and cancellation at 125% and 200% display scale. Editor checks also exercised every drawing tool, crop, undo/redo, and flattened PNG output for Copy and Save. The browser checks used synthetic images and a simulated native bridge.

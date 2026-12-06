@@ -107,7 +107,7 @@ jobs:
             echo "## Install"
             echo
             echo "- **Windows:** download \`Splice_${version%%-*}_x64-setup.exe\` and run it. The installer is not signed yet, so SmartScreen may stop it: choose **More info**, then **Run anyway**. Remove Splice in **Settings › Apps › Installed apps**, or with **Uninstall Splice…** in its tray menu."
-            echo "- **Mac (Apple Silicon):** open \`Splice_${version%%-*}_aarch64.dmg\` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open: choose **Open Anyway** in **System Settings › Privacy & Security**. Splice asks for Screen Recording on the first capture, and again after each update. Remove it with **Uninstall Splice…** in its menu."
+            echo "- **Mac (Apple Silicon):** open \`Splice_${version%%-*}_aarch64.dmg\` and drag Splice to Applications. Splice is not notarized yet, so macOS blocks the first open, and may even call the app damaged; the download is fine. Choose **Done**, not Move to Trash, then run \`xattr -dr com.apple.quarantine /Applications/Splice.app\` in Terminal and open Splice again (or choose **Open Anyway** in **System Settings › Privacy & Security** when it is offered). Splice asks for Screen Recording on the first capture, and again after each update. Remove it with **Uninstall Splice…** in its menu."
             echo
             if [ -s changes.md ]; then
               echo "## What changed"
