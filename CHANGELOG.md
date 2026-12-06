@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.3.0-alpha.2 - 2026-12-06
+
 ### Changed
 
 - Splice has a new icon, a bar of pink soap, in the Dock, Finder, the Start menu, the installer and the menu bar or tray. At small sizes it drops the word so the bar still reads.
