@@ -1,0 +1,13 @@
+.env*
+!.env.example
+*.pem
+*.key
+id_*
+*.p12
+*.pfx
+*.tfvars
+credentials*
+secrets*
+*.kdbx
+/target/
+.DS_Store
