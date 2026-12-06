@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.3.0-alpha.1 - 2026-12-06
+
 ### Added
 
 - The first time Splice starts, a short walkthrough explains how it works and sets it up: the Screen Recording permission on a Mac, your capture shortcuts, saving, and a first capture to try. Skip it at any step, or open it again from Settings.
