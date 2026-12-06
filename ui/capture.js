@@ -36,8 +36,10 @@ async function finish(region = null) {
 window.startCapture = async () => {
   if (phase !== "idle") return;
   phase = "loading";
+  let reportingCommand = "report_capture";
   try {
     const bytes = await invoke("freeze");
+    reportingCommand = "report";
     frameUrl = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
     image.src = frameUrl;
     await image.decode();
@@ -45,7 +47,7 @@ window.startCapture = async () => {
     phase = "selecting";
   } catch (reason) {
     await invoke("finish", { region: null }).finally(clear);
-    await invoke("report", { message: String(reason) });
+    await invoke(reportingCommand, { message: String(reason) });
   }
 };
 

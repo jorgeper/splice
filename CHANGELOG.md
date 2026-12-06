@@ -10,4 +10,4 @@ What changed for the people who use Splice, newest first.
 
 ### Fixed
 
-- The Mac development bundle now supports a consistent signing identity across rebuilds. Capture lets ScreenCaptureKit handle permission requests directly.
+- The Mac development bundle now supports a consistent signing identity across rebuilds. Capture lets ScreenCaptureKit handle permission requests directly. Splice leaves the system permission prompt visible and puts retry guidance in its menu.

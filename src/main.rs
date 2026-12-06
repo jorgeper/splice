@@ -148,7 +148,23 @@ fn report(window: WebviewWindow, message: String) {
         .title("Splice")
         .show(|_| {});
 }
+#[tauri::command]
+fn report_capture(window: WebviewWindow, message: String) {
+    #[cfg(target_os = "macos")]
+    if !core_graphics::access::ScreenCaptureAccess.preflight() || message.contains("declined TCC") {
+        // ScreenCaptureKit may have just opened its own consent sheet.
+        // Keep recovery guidance in the menu so the system sheet stays usable.
+        let item = window.state::<tauri::menu::MenuItem<tauri::Wry>>();
+        let _ = item.set_text("Retry capture after allowing Screen Recording");
+        return;
+    }
+    report(window, message);
+}
 fn start(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(item) = app.try_state::<tauri::menu::MenuItem<tauri::Wry>>() {
+        let _ = item.set_text("Capture region");
+    }
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.eval("window.startCapture?.()");
     }
@@ -158,11 +174,14 @@ fn main() {
         .manage(Session::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![freeze,reveal,finish,report])
+        .invoke_handler(tauri::generate_handler![freeze,reveal,finish,report,report_capture])
         .setup(|app| {
             #[cfg(target_os="macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            let menu = MenuBuilder::new(app).text("capture","Capture region").separator().text("quit","Quit Splice").build()?;
+            let capture = tauri::menu::MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
+            #[cfg(target_os="macos")]
+            app.manage(capture.clone());
+            let menu = MenuBuilder::new(app).item(&capture).separator().text("quit","Quit Splice").build()?;
             TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone()).tooltip("Splice").menu(&menu)
                 .on_menu_event(|app,event| match event.id().as_ref() {"capture"=>start(app),"quit"=>app.exit(0),_=>{}}).build(app)?;
             let shortcut = "CommandOrControl+Alt+Shift+S";
