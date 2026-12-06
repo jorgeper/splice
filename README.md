@@ -21,7 +21,7 @@ cargo run --locked
 
 1. Switch to the app where you want to paste. Move the pointer to the target display.
 2. On Mac press **Command + Option + Shift + S**. On Windows press **Ctrl + Alt + Shift + S**. You can also choose **Capture region** from the Splice menu-bar or tray icon.
-3. Drag either direction and release to open a separate editor for the selection. Escape or a zero-size selection cancels. Add arrows, rectangles, pen strokes, highlights, text, numbered markers, or solid redactions. Crop trims the export. Undo and Redo work across all tools.
+3. Drag either direction and release to open a separate editor for the selection. Escape or a zero-size selection cancels. Add arrows, rectangles, pen strokes, highlights, text, numbered markers, or solid redactions. Click a mark to select it, or use the pointer tool (V). Drag the mark to move it, drag its handles to reshape it, and open the palette to edit its properties or stacking order. Double-click text to rewrite it. Option/Alt-click cycles overlapping marks, and Shift-drag with a drawing tool starts a new mark over an existing one. Delete removes the selected mark. Crop trims the export. Undo and Redo work across all tools.
 4. Choose **Copy image** (Command/Ctrl + C) to return to the previous app and paste, or **Save PNG** (Command/Ctrl + S) to save a flattened image and keep editing. Closing the editor discards its edits.
 5. Choose **Quit Splice** from the menu to exit.
 

@@ -18,7 +18,7 @@ function add(name: string, svg: string) {
 for (const name of ["edit", "eye-off", "undo", "palette", "download", "copy"] satisfies IconName[]) {
   add(name, iconSvg(name));
 }
-for (const name of ["arrow-up-right", "square", "highlighter", "type", "hash", "crop", "redo-2"]) {
+for (const name of ["mouse-pointer-2", "arrow-up-right", "square", "highlighter", "type", "hash", "crop", "redo-2"]) {
   add(name, await Bun.file("node_modules/lucide-static/icons/" + name + ".svg").text());
 }
 await Bun.write(out + "/icons.svg", '<svg xmlns="http://www.w3.org/2000/svg">' + symbols.join("\n") + "</svg>");

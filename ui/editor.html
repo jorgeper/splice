@@ -8,6 +8,7 @@
 <body>
 <header class="t-bar solid" aria-label="Capture controls">
   <div class="tool-group" role="group" aria-label="Annotation tools">
+      <button type="button" class="t-btn icon quiet" data-tool="select" aria-pressed="false" aria-label="Select and move" title="Select and move (V)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#mouse-pointer-2"></use></svg></button>
       <button type="button" class="t-btn icon quiet" data-tool="arrow" aria-pressed="true" aria-label="Arrow" title="Arrow"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#arrow-up-right"></use></svg></button>
       <button type="button" class="t-btn icon quiet" data-tool="box" aria-pressed="false" aria-label="Rectangle" title="Rectangle"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg></button>
       <button type="button" class="t-btn icon quiet" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#edit"></use></svg></button>
@@ -22,6 +23,15 @@
     <div class="settings-panel">
       <label for="color">Color</label><input id="color" type="color" value="#ed483d">
       <label for="size">Size</label><select id="size" class="t-select"><option value="2">Fine</option><option value="4" selected>Medium</option><option value="8">Bold</option></select>
+      <label for="lineStyle">Line</label><select id="lineStyle" class="t-select"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select>
+      <label for="ends">Ends</label><select id="ends" class="t-select"><option value="tip">Arrow</option><option value="both">Double arrow</option><option value="none">Plain line</option></select>
+      <label for="numberValue" hidden>Number</label><input id="numberValue" class="t-input" type="number" min="1" step="1" hidden>
+      <div id="layerActions" hidden>
+        <button type="button" id="editText" class="t-btn small" hidden>Edit text</button>
+        <button type="button" id="backward" class="t-btn small">Send backward</button>
+        <button type="button" id="forward" class="t-btn small">Bring forward</button>
+        <button type="button" id="remove" class="t-btn small quiet danger">Delete</button>
+      </div>
     </div>
   </details>
   <div class="tool-group history" role="group" aria-label="History">
@@ -38,7 +48,7 @@
 <dialog class="t-dialog" id="entry"><form method="dialog">
   <label class="t-dialog-title" for="caption">Annotation text</label>
   <textarea class="t-textarea" id="caption" rows="3" required></textarea>
-  <div class="t-dialog-acts"><button class="t-btn" type="button" id="cancelText">Cancel</button><button class="t-btn primary" value="add">Add text</button></div>
+  <div class="t-dialog-acts"><button class="t-btn" type="button" id="cancelText">Cancel</button><button class="t-btn primary" id="confirmText" value="add">Add text</button></div>
 </form></dialog>
 <script src="editor.js"></script>
 </body></html>

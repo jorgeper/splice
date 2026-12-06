@@ -56,3 +56,8 @@ output { white-space: nowrap; font-variant-numeric: tabular-nums; }
   header.t-bar, .tool-group { gap: 0; }
   .history, .appearance { padding-inline-start: var(--t-1); }
 }
+
+#layerActions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--t-1); border-top: 1px solid var(--t-hair); padding-top: var(--t-2); }
+.settings-panel { width: 235px; }
+#numberValue { min-width: 0; }
+canvas.selecting { cursor: default; }

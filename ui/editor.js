@@ -3,15 +3,22 @@ const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const base = new Image();
-const history = [];
+let layers = [];
+const past = [];
+let selectedId = null;
+let nextId = 1;
+let dragEdit;
+const defaults = { color: "#ed483d", weight: 4, style: "solid", ends: "tip" };
 const future = [];
 const instructions = {
+  select: "Click a mark to edit it. Option/Alt-click cycles overlapping marks.",
   arrow: "Drag from the tail to the tip.", box: "Drag to outline a rectangle.",
   pen: "Drag to draw.", highlight: "Drag over the area to highlight.",
   text: "Click where the text should start.", step: "Click to place the next number.",
   redact: "Drag to cover pixels with solid black.", crop: "Drag to keep part of the image."
 };
 let tool = "arrow";
+let drawingArmed = false;
 let viewport;
 let draft;
 let pointer;
@@ -31,17 +38,17 @@ function draw(mark) {
   ctx.lineJoin = "round";
   ctx.lineWidth = size;
   ctx.strokeStyle = ctx.fillStyle = color;
+  if (mark.style === "dashed") ctx.setLineDash([size*3,size*2]);
+  if (mark.style === "dotted") ctx.setLineDash([0,size*2.5]);
   switch (mark.type) {
     case "arrow": {
-      const angle = Math.atan2(b.y-a.y,b.x-a.x);
-      const head = Math.min(size*5, Math.hypot(b.x-a.x,b.y-a.y)*.65);
-      ctx.beginPath();
-      ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y);
-      for (const offset of [-.52,.52]) {
-        ctx.moveTo(b.x,b.y);
-        ctx.lineTo(b.x-head*Math.cos(angle+offset),b.y-head*Math.sin(angle+offset));
+      ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+      ctx.setLineDash([]);
+      for (const [left, tip, right] of arrowHeads(mark)) {
+        ctx.beginPath(); ctx.moveTo(left.x,left.y); ctx.lineTo(tip.x,tip.y); ctx.lineTo(right.x,right.y);
+        ctx.stroke();
       }
-      ctx.stroke(); break;
+      break;
     }
     case "box": ctx.strokeRect(r.x,r.y,r.w,r.h); break;
     case "redact":
@@ -81,18 +88,20 @@ function draw(mark) {
 
 function render() {
   if (!base.naturalWidth) return;
-  const crop = history.findLast(mark => mark.type === "crop");
+  const crop = layers.findLast(mark => mark.type === "crop");
   viewport = crop ? bounds(crop.a,crop.b) : {x:0,y:0,w:base.naturalWidth,h:base.naturalHeight};
   if (canvas.width !== viewport.w) canvas.width = viewport.w;
   if (canvas.height !== viewport.h) canvas.height = viewport.h;
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save(); ctx.translate(-viewport.x,-viewport.y);
   ctx.drawImage(base,0,0);
-  for (const mark of history) if (mark.type !== "crop") draw(mark);
+  for (const mark of layers) if (mark.type !== "crop") draw(dragEdit?.original.id === mark.id ? dragEdit.preview : mark);
   if (draft) draw(draft);
+  const selected = selectedMark();
+  if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? selected);
   ctx.restore();
   $("#dimensions").textContent = viewport.w+" × "+viewport.h+" px";
-  $("#undo").disabled = busy || !history.length;
+  $("#undo").disabled = busy || !past.length;
   $("#redo").disabled = busy || !future.length;
 }
 
@@ -102,14 +111,31 @@ function scheduleRender() {
   requestAnimationFrame(() => { queued = false; render(); });
 }
 
-function add(mark) {
-  history.push(mark); future.length = 0;
+function selectedMark() {
+  return layers.find(mark => mark.id === selectedId);
+}
+function commit(next) {
+  past.push(layers);
+  layers = next;
+  future.length = 0;
+  syncInspector();
   render();
 }
+function add(mark) {
+  selectedId = mark.type === "crop" ? null : mark.id;
+  commit([...layers, mark]);
+}
+function replace(mark) {
+  commit(layers.map(item => item.id === mark.id ? mark : item));
+}
 function changeHistory(redo) {
-  if (busy || draft) return;
-  const from = redo ? future : history;
-  if (from.length) (redo ? history : future).push(from.pop());
+  if (busy || draft || dragEdit) return;
+  const from = redo ? future : past;
+  if (!from.length) return;
+  (redo ? past : future).push(layers);
+  layers = from.pop();
+  if (!selectedMark()) selectedId = null;
+  syncInspector();
   render();
 }
 
@@ -119,60 +145,305 @@ function position(event) {
   return { x:viewport.x+pixel(event.clientX-rect.left,rect.width,viewport.w),
     y:viewport.y+pixel(event.clientY-rect.top,rect.height,viewport.h) };
 }
+function arrowWings({a,b,size}) {
+  const angle = Math.atan2(b.y-a.y,b.x-a.x);
+  const head = Math.min(size*5, Math.hypot(b.x-a.x,b.y-a.y)*.65);
+  return [-.52,.52].map(offset => ({
+    x:b.x-head*Math.cos(angle+offset), y:b.y-head*Math.sin(angle+offset)
+  }));
+}
+function arrowHeads(mark) {
+  if (mark.ends === "none") return [];
+  const tips = mark.ends === "both" ? [mark,{...mark,a:mark.b,b:mark.a}] : [mark];
+  return tips.map(tip => {
+    const [left,right] = arrowWings(tip);
+    return [left,tip.b,right];
+  });
+}
+function extent(mark) {
+  const {a,b,size} = mark;
+  if (mark.type === "step") {
+    const r = size*3.5;
+    return {x:a.x-r,y:a.y-r,w:r*2,h:r*2};
+  }
+  if (mark.type === "text") {
+    const lines = mark.value.split("\n");
+    ctx.save();
+    ctx.font = '600 '+size*5+'px system-ui';
+    let w = 0;
+    for (const line of lines) w = Math.max(w,ctx.measureText(line).width);
+    ctx.restore();
+    return {x:a.x,y:a.y,w,h:lines.length*size*6};
+  }
+  if (mark.type === "pen" || mark.type === "arrow") {
+    const points = mark.type === "pen" ? mark.points : [b,...arrowHeads(mark).flat()];
+    let left=a.x, right=a.x, top=a.y, bottom=a.y;
+    for (const p of points) {
+      left=Math.min(left,p.x); right=Math.max(right,p.x);
+      top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
+    }
+    return {x:left,y:top,w:right-left,h:bottom-top};
+  }
+  return bounds(a,b);
+}
+function segmentDistance(p,a,b) {
+  const dx=b.x-a.x, dy=b.y-a.y;
+  const t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy || 1)));
+  return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+}
+function hitTest(mark,p,tolerance) {
+  if (mark.type === "crop") return false;
+  const {a,b} = mark;
+  const reach = tolerance + mark.size/2;
+  if (mark.type === "arrow") {
+    return segmentDistance(p,a,b)<=reach || arrowHeads(mark).some(([left,tip,right]) => segmentDistance(p,left,tip)<=reach || segmentDistance(p,tip,right)<=reach);
+  }
+  if (mark.type === "pen") {
+    let last=a;
+    if (Math.hypot(p.x-a.x,p.y-a.y)<=reach) return true;
+    for (const end of mark.points) {
+      if (segmentDistance(p,last,end)<=reach) return true;
+      last=end;
+    }
+    return false;
+  }
+  if (mark.type === "step") return Math.hypot(p.x-a.x,p.y-a.y)<=mark.size*3.5+tolerance;
+  const {x,y,w,h}=extent(mark);
+  if (p.x<x-reach || p.x>x+w+reach || p.y<y-reach || p.y>y+h+reach) return false;
+  return mark.type !== "box" || Math.min(p.x-x,x+w-p.x,p.y-y,y+h-p.y)<=reach;
+}
+function pixelScale() {
+  return canvas.width/canvas.getBoundingClientRect().width;
+}
+function pickMark(p,cycle) {
+  const tolerance=5*pixelScale();
+  const hits=layers.filter(mark=>hitTest(mark,p,tolerance)).reverse();
+  if (!hits.length) return null;
+  if (!cycle) return hits[0];
+  return hits[(hits.findIndex(mark=>mark.id===selectedId)+1)%hits.length];
+}
+function handles(mark) {
+  if (mark.type === "arrow") return {a:mark.a,b:mark.b};
+  if (!["box","highlight","redact"].includes(mark.type)) return {};
+  const {x,y,w,h}=extent(mark);
+  return {nw:{x,y},ne:{x:x+w,y},se:{x:x+w,y:y+h},sw:{x,y:y+h}};
+}
+function handleAt(mark,p) {
+  const reach=7*pixelScale();
+  for (const [key,pt] of Object.entries(handles(mark))) {
+    if (Math.hypot(pt.x-p.x,pt.y-p.y)<=reach) return key;
+  }
+  return null;
+}
+function drawSelection(mark) {
+  const scale=pixelScale(), {x,y,w,h}=extent(mark);
+  ctx.save();
+  ctx.lineWidth=scale;
+  ctx.strokeStyle="#267adf"; ctx.fillStyle="white";
+  ctx.setLineDash([4*scale,3*scale]);
+  ctx.strokeRect(x-3*scale,y-3*scale,w+6*scale,h+6*scale);
+  ctx.setLineDash([]);
+  for (const pt of Object.values(handles(mark))) {
+    ctx.beginPath(); ctx.arc(pt.x,pt.y,4*scale,0,Math.PI*2); ctx.fill(); ctx.stroke();
+  }
+  ctx.restore();
+}
+function transformMark({original,origin,handle},p) {
+  const dx=p.x-origin.x, dy=p.y-origin.y;
+  const shift=pt=>({x:pt.x+dx,y:pt.y+dy});
+  if (handle === "a" || handle === "b") return {...original,[handle]:shift(original[handle])};
+  if (handle) {
+    const corners=handles(original);
+    const opposite={nw:"se",ne:"sw",se:"nw",sw:"ne"};
+    return {...original,a:corners[opposite[handle]],b:shift(corners[handle])};
+  }
+  const moved = {...original,a:shift(original.a),b:shift(original.b)};
+  if (original.points) moved.points=original.points.map(shift);
+  return moved;
+}
+function hasStroke(type) { return ["arrow","box","pen"].includes(type); }
+function syncInspector() {
+  const mark=selectedMark();
+  const current=mark ?? defaults;
+  const type=mark?.type ?? tool;
+  $("#color").value=current.color;
+  $("#size").value=String(current.weight);
+  $("#lineStyle").value=current.style;
+  $("#ends").value=current.ends;
+  $("#ends").hidden=type!=="arrow";
+  $('label[for="ends"]').hidden=type!=="arrow";
+  $("#color").disabled=["crop","redact","select"].includes(type);
+  $("#size").disabled=["crop","redact","highlight","select"].includes(type);
+  $("#lineStyle").disabled=!hasStroke(type);
+  $("#layerActions").hidden=!mark;
+  $("#editText").hidden=type!=="text";
+  $("#numberValue").hidden=mark?.type!=="step";
+  $('label[for="numberValue"]').hidden=mark?.type!=="step";
+  if (type==="step" && mark) $("#numberValue").value=String(mark.number);
+  const drawable=layers.filter(item=>item.type!=="crop");
+  $("#backward").disabled=drawable[0]===mark;
+  $("#forward").disabled=drawable.at(-1)===mark;
+  $("#status").textContent=mark ? "Drag to move · Palette to edit · Delete to remove" : instructions[tool];
+}
+function setProperty(key,value) {
+  if (busy || dragEdit || draft) return;
+  const mark=selectedMark();
+  if (!mark) { defaults[key]=value; return; }
+  if (mark[key]===value) return;
+  const edited={...mark,[key]:value};
+  if (key==="weight") edited.size=mark.size*value/mark.weight;
+  replace(edited);
+}
+$("#color").onchange=event=>setProperty("color",event.target.value);
+$("#size").onchange=event=>setProperty("weight",Number(event.target.value));
+$("#lineStyle").onchange=event=>setProperty("style",event.target.value);
+$("#ends").onchange=event=>setProperty("ends",event.target.value);
+$("#numberValue").onchange=event=>{
+  const n=event.target.valueAsNumber;
+  if (Number.isSafeInteger(n) && n>=1) setProperty("number",n);
+  else syncInspector();
+};
+function removeSelected() {
+  if (!selectedMark() || busy || dragEdit || draft) return;
+  const next=layers.filter(mark=>mark.id!==selectedId);
+  selectedId=null;
+  commit(next);
+}
+function reorder(direction) {
+  if (busy || dragEdit || draft) return;
+  const index=layers.findIndex(mark=>mark.id===selectedId);
+  if (index<0) return;
+  let other=index+direction;
+  while (layers[other]?.type==="crop") other+=direction;
+  if (!layers[other]) return;
+  const next=layers.slice();
+  [next[index],next[other]]=[next[other],next[index]];
+  commit(next);
+}
+$("#remove").onclick=removeSelected;
+$("#backward").onclick=()=>reorder(-1);
+$("#forward").onclick=()=>reorder(1);
+$("#editText").onclick=()=>{
+  $(".appearance").open=false;
+  openText(selectedMark());
+};
+document.addEventListener("keydown",event=>{
+  if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key==="Escape" && !$(".appearance").open) {
+    dragEdit=null; draft=null; selectedId=null; syncInspector(); render();
+  } else if (event.key==="Delete" || event.key==="Backspace") {
+    event.preventDefault(); removeSelected();
+  } else if (event.key.toLowerCase()==="v" && !draft && !dragEdit) {
+    activateTool("select"); syncInspector(); render();
+  }
+});
+
 function markAt(point) {
   // Keep marks legible at fit-to-window zoom, while storing source-pixel coordinates.
   const scale = canvas.width / canvas.getBoundingClientRect().width;
-  return {type:tool,a:point,b:point,color:$("#color").value,size:Number($("#size").value)*scale};
+  return {id:nextId++, type:tool, a:point, b:point, ...defaults, size:defaults.weight*scale};
+}
+
+function activateTool(next) {
+  tool = next;
+  canvas.classList.toggle("selecting", next === "select");
+  for (const button of document.querySelectorAll("[data-tool]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.tool === next));
+  }
+  $("#status").textContent = instructions[next];
 }
 for (const button of document.querySelectorAll("[data-tool]")) {
   button.onclick = () => {
-    if (draft || busy) return;
-    tool = button.dataset.tool;
-    for (const item of document.querySelectorAll("[data-tool]")) item.setAttribute("aria-pressed",String(item===button));
-    $("#status").textContent = instructions[tool];
+    if (draft || dragEdit || busy) return;
+    selectedId = null;
+    activateTool(button.dataset.tool);
+    drawingArmed = tool !== "select";
+    syncInspector();
+    render();
   };
 }
+
 canvas.onpointerdown = event => {
-  if (busy || !viewport || draft || event.button !== 0) return;
+  if (busy || !viewport || draft || dragEdit || event.button !== 0) return;
   event.preventDefault();
-  const mark = markAt(position(event));
-  if (tool === "step") {
-    mark.number = 1+history.filter(item => item.type === "step").length;
-    add(mark); return;
-  }
-  if (tool === "text") {
-    textPoint = mark; $("#caption").value = ""; $("#entry").returnValue = "";
-    $("#entry").showModal(); $("#caption").focus(); return;
-  }
-  draft = mark;
-  if (tool === "pen") draft.points = [];
+  const point = position(event);
   pointer = event.pointerId;
   canvas.setPointerCapture(pointer);
+  const selected = selectedMark();
+  const handle = !event.altKey && !event.shiftKey && selected && handleAt(selected,point);
+  const hit = (!drawingArmed || event.altKey) && tool !== "crop" && !event.shiftKey && (handle ? selected : pickMark(point,event.altKey));
+  drawingArmed = false;
+  if (hit) {
+    selectedId = hit.id;
+    dragEdit = {original:hit, preview:hit, origin:point, handle};
+    syncInspector(); render();
+    return;
+  }
+  selectedId = null;
+  syncInspector();
+  if (tool === "select") { render(); return; }
+  const mark = markAt(point);
+  if (tool === "step") {
+    mark.number = layers.reduce((max,m) => Math.max(max,m.number ?? 0),0)+1;
+    add(mark); return;
+  }
+  if (tool === "text") { openText(mark); render(); return; }
+  draft = mark;
+  if (tool === "pen") draft.points = [];
+  render();
 };
-function extend(event) {
-  draft.b = position(event);
-  if (draft.type === "pen") draft.points.push(draft.b);
+function extend(point) {
+  if (dragEdit) {
+    dragEdit.preview = transformMark(dragEdit, point);
+  } else {
+    draft.b = point;
+    if (draft.type === "pen") draft.points.push(point);
+  }
 }
 canvas.onpointermove = event => {
-  if (!draft || event.pointerId !== pointer) return;
-  extend(event); scheduleRender();
+  if ((!draft && !dragEdit) || event.pointerId !== pointer) return;
+  extend(position(event)); scheduleRender();
 };
 canvas.onpointerup = event => {
-  if (!draft || event.pointerId !== pointer) return;
-  if (event.clientX !== undefined) {
-    const end = position(event);
-    if (end.x !== draft.b.x || end.y !== draft.b.y) extend(event);
+  if ((!draft && !dragEdit) || event.pointerId !== pointer) return;
+  const end = position(event);
+  if (dragEdit) {
+    const edit = dragEdit;
+    dragEdit = null;
+    const transformed = transformMark(edit,end);
+    const collapsed = edit.handle && (transformed.a.x === transformed.b.x && transformed.a.y === transformed.b.y ||
+      transformed.type !== "arrow" && (transformed.a.x === transformed.b.x || transformed.a.y === transformed.b.y));
+    if (!collapsed && (end.x !== edit.origin.x || end.y !== edit.origin.y)) replace(transformed);
+    else render();
+    return;
   }
+  if (end.x !== draft.b.x || end.y !== draft.b.y) extend(end);
   const mark = draft;
   draft = null;
   const r = bounds(mark.a,mark.b);
   if (mark.type === "pen" || (mark.type === "arrow" ? r.w || r.h : r.w && r.h)) add(mark);
   else render();
 };
-canvas.onpointercancel = () => { draft = null; render(); };
-$("#entry").onclose = () => {
+canvas.onpointercancel = () => { draft = null; dragEdit = null; render(); };
+function openText(mark) {
+  textPoint = mark;
+  $("#caption").value = mark.value ?? "";
+  $("#confirmText").textContent = mark.value ? "Apply" : "Add text";
+  $("#entry").returnValue = "";
+  $("#entry").showModal(); $("#caption").focus();
+}
+canvas.ondblclick = () => {
+  if (selectedMark()?.type === "text" && !$("#entry").open) openText(selectedMark());
+};
+$("#entry form").onsubmit = event => {
+  event.preventDefault();
   const value = $("#caption").value.trim();
-  if ($("#entry").returnValue === "add" && value) add({...textPoint,value});
+  if (value && value !== textPoint.value) {
+    const updated = {...textPoint,value};
+    if (layers.some(m => m.id === updated.id)) replace(updated);
+    else add(updated);
+  }
+  $("#entry").close();
   textPoint = null;
 };
 $("#cancelText").onclick = () => $("#entry").close();
@@ -180,7 +451,7 @@ $("#undo").onclick = () => changeHistory(false);
 $("#redo").onclick = () => changeHistory(true);
 
 async function exportImage(action) {
-  if (busy || draft || !viewport) return;
+  if (busy || draft || dragEdit || !viewport) return;
   busy = true;
   $("#copy").disabled = $("#save").disabled = true;
   try {
