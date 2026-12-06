@@ -350,7 +350,7 @@ fn main() {
                 .build()?;
             app.manage(Menu { capture, copy_last });
             TrayIconBuilder::new()
-                .icon(app.default_window_icon().unwrap().clone())
+                .icon(tauri::include_image!("icons/tray.png"))
                 .tooltip("Splice")
                 .menu(&menu)
                 .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:ui": "bun run scripts/build-ui.ts"
+    "build:ui": "bun run scripts/build-ui.ts",
+    "icons": "bun run scripts/icons.ts"
   },
   "devDependencies": {
     "lucide-static": "0.460.0",

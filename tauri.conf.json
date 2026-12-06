@@ -20,7 +20,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "app", "dmg"],
-    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "icon": ["icons/icon.icns", "icons/icon.ico", "icons/icon.png"],
     "category": "Utility",
     "shortDescription": "Screenshots you can mark up",
     "macOS": { "minimumSystemVersion": "14.0" },
