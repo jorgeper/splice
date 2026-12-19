@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build:ui": "bun run scripts/build-ui.ts",
-    "icons": "bun run scripts/icons.ts"
+    "icons": "bun run scripts/icons.ts",
+    "prototype:recording": "bun run build:ui && bun run scripts/recording-prototype.ts"
   },
   "devDependencies": {
     "lucide-static": "0.460.0",

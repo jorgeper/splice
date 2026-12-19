@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Throwaway: three recording flows beside Splice's existing region capture, selected with ?variant=A/B/C. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice - Recording mocks</title>
+  <link rel="stylesheet" href="tofu/tofu.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="recording-prototype.css">
+</head>
+<body>
+  <header class="prototype-heading">
+    <span class="brand">Splice <span class="prototype-tag">UI MOCK</span></span>
+    <span>No screen capture or file saving. All content is simulated.</span>
+  </header>
+  <main id="app"></main>
+  <aside class="prototype-controls" aria-label="Prototype controls">
+    <div class="switcher">
+      <button id="previous" aria-label="Previous variant">&#8592;</button>
+      <span id="variant-label"></span>
+      <button id="next" aria-label="Next variant">&#8594;</button>
+      <button id="reset">Reset flow</button>
+    </div>
+    <output id="state" aria-live="polite"></output>
+  </aside>
+  <script src="recording-prototype.js"></script>
+</body>
+</html>
