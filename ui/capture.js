@@ -1,4 +1,4 @@
-const { invoke } = window.__TAURI__.core;
+const { invoke, Channel } = window.__TAURI__.core;
 const image = document.querySelector("#frame");
 const box = document.querySelector("#selection");
 const hint = document.querySelector("#recording-hint");
@@ -11,6 +11,13 @@ const inputs = document.querySelector("#inputs");
 const source = document.querySelector("#source");
 const audio = document.querySelector("#audio");
 const camera = document.querySelector("#camera");
+const check = document.querySelector("#check");
+const preview = document.querySelector("#preview");
+const level = document.querySelector("#level");
+const feedback = document.querySelector("#feedback");
+const testAudio = document.querySelector("#test-audio");
+const testCamera = document.querySelector("#test-camera");
+let testing;
 const storage = document.querySelector("#storage");
 const guidance = storage.textContent;
 let loadingInputs = false;
@@ -55,6 +62,7 @@ async function finish(region = null) {
   if (phase !== "selecting" && phase !== "ready") return;
   phase = "finishing";
   try {
+    await stopTest();
     await invoke("finish", { region });
   } catch (reason) {
     await invoke("report", { message: String(reason) });
@@ -133,10 +141,94 @@ function updateSource() {
   } else if (source.value === "") {
     fullScreen();
     source.querySelector("[value=region]")?.remove();
+  } else {
+    size.textContent = `${chosen.width} × ${chosen.height}`;
+    placeToolbar();
   }
 }
+
+function testButtons() {
+  for (const [button, select, name] of [[testAudio, audio, "microphone"], [testCamera, camera, "webcam"]]) {
+    const active = testing?.select === select;
+    button.disabled = !select.value || (!!testing && !active);
+    button.textContent = active ? "Stop" : "Test";
+    button.setAttribute("aria-label", active ? `Stop ${name} test` : `Test ${name}`);
+  }
+}
+function hidePreview() {
+  preview.hidden = level.hidden = true;
+  preview.getContext("2d").clearRect(0, 0, preview.width, preview.height);
+  level.value = 0;
+}
+async function stopTest() {
+  if (!testing && check.hidden) return;
+  check.hidden = true;
+  hidePreview();
+  if (!testing) return;
+  const current = testing;
+  current.stopped = true;
+  await invoke("movie_test_stop");
+  await current.done;
+}
+function testInput(select) {
+  if (testing || phase !== "ready" || !select.value) return;
+  const video = select === camera;
+  const current = { select, stopped: false };
+  testing = current;
+  testButtons();
+  check.hidden = false;
+  feedback.textContent = video ? "Opening webcam…" : "Opening microphone…";
+  placeToolbar();
+  let signal = false;
+  const frames = new Channel();
+  frames.onmessage = data => {
+    if (testing !== current || current.stopped) return;
+    const first = preview.hidden && level.hidden;
+    if (video) {
+      preview.hidden = false;
+      const image = new ImageData(new Uint8ClampedArray(data), preview.width, preview.height);
+      preview.getContext("2d").putImageData(image, 0, 0);
+    } else {
+      level.hidden = false;
+      level.value = new Uint8Array(data)[0];
+      signal ||= level.value > 0;
+    }
+    if (first) {
+      feedback.textContent = video ? "Live preview · 10 seconds" : "Speak into the microphone · 10 seconds";
+      placeToolbar();
+    }
+  };
+  current.done = (async () => {
+    try {
+      const generation = await invoke("movie_test_stop");
+      if (current.stopped) return;
+      await invoke("movie_test", { generation, id: select.value, camera: video, frames });
+      feedback.textContent = video ? "Webcam test finished." : signal ? "Microphone signal detected." : "No signal detected. Check mute and input volume.";
+    } catch (reason) {
+      feedback.textContent = String(reason);
+    } finally {
+      testing = null;
+      hidePreview();
+      testButtons();
+      if (phase === "ready") placeToolbar();
+    }
+  })();
+}
+testAudio.onclick = () => testing ? stopTest() : testInput(audio);
+testCamera.onclick = () => testing ? stopTest() : testInput(camera);
+audio.onchange = camera.onchange = async () => {
+  await stopTest();
+  testButtons();
+  if (phase === "ready") placeToolbar();
+};
+
 async function loadInputs() {
   const run = ++generation;
+  if (testing || !check.hidden) {
+    loadingInputs = record.disabled = true;
+    await stopTest();
+    if (run !== generation || phase !== "ready") return;
+  }
   inputs.hidden = format.value !== "project";
   pointerButton.hidden = false;
   box.hidden = false;
@@ -151,6 +243,7 @@ async function loadInputs() {
   }
   audio.replaceChildren(new Option("Off", ""));
   camera.replaceChildren(new Option("Off", ""));
+  testButtons();
   try {
     const devices = await invoke("movie_inputs");
     if (run !== generation) return;
@@ -174,6 +267,7 @@ async function startRecording() {
   if (phase !== "ready" || !chosen || loadingInputs) return;
   phase = "finishing";
   try {
+    await stopTest();
     const movie = inputs.hidden ? null : {
       window: source.value && source.value !== "region" ? Number(source.value) : null,
       audio: audio.value || null,
@@ -191,6 +285,7 @@ document.addEventListener("pointerdown", event => {
   if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || toolbar.contains(event.target) || hint.contains(event.target)) return;
   event.preventDefault();
   // Dragging again chooses another area.
+  if (testing || !check.hidden) stopTest();
   phase = "selecting";
   chosen = undefined;
   toolbar.hidden = true;

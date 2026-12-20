@@ -18,6 +18,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
+pub mod preview;
+
 #[derive(Deserialize)]
 pub struct Options {
     pub(super) window: Option<u32>,
@@ -34,7 +36,8 @@ pub struct Inputs {
 
 #[cfg(windows)]
 fn devices(list: &str, inputs: &mut Inputs) {
-    for line in list.lines() {
+    let mut lines = list.lines().peekable();
+    while let Some(line) = lines.next() {
         let Some((_, device)) = line.split_once('"') else {
             continue;
         };
@@ -46,7 +49,16 @@ fn devices(list: &str, inputs: &mut Inputs) {
             "(audio)" => &mut inputs.audio,
             _ => continue,
         };
-        items.push((name.to_string(), name.to_string()));
+        // DirectShow interprets ':' in a friendly name as a second input.
+        // Its alternative name also distinguishes devices with identical labels.
+        let id = lines
+            .peek()
+            .and_then(|line| line.split_once("Alternative name \""))
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(alias, _)| alias)
+            .filter(|alias| !alias.is_empty())
+            .unwrap_or(name);
+        items.push((id.to_string(), name.to_string()));
     }
 }
 
@@ -255,10 +267,9 @@ struct Encoder {
 }
 
 impl Encoder {
-    fn start(mut command: Command, folder: &Path, name: &'static str) -> Result<Self, String> {
+    fn start(command: &mut Command, name: &'static str) -> Result<Self, String> {
         let log = tempfile::tempfile().map_err(error)?;
         let child = command
-            .arg(folder.join(name))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(log.try_clone().map_err(error)?)
@@ -287,12 +298,40 @@ impl Encoder {
             "pipe:0",
         ]);
         video(&mut cmd, epoch, "pad=ceil(iw/2)*2:ceil(ih/2)*2");
-        Self::start(cmd, folder, SCREEN)
+        Self::start(cmd.arg(folder.join(SCREEN)), SCREEN)
     }
 
     fn device(id: &str, camera: bool, epoch: f64, folder: &Path) -> Result<Self, String> {
         let mut cmd = encoder();
         cmd.args(["-stats_period", "0.05", "-use_wallclock_as_timestamps", "1"]);
+        Self::device_input(&mut cmd, id, camera)?;
+        if camera {
+            video(
+                &mut cmd,
+                epoch,
+                "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1",
+            );
+        } else {
+            cmd.args([
+                "-vn",
+                "-af",
+                &format!("asetpts=PTS-{epoch:.6}/TB,aresample=48000:async=1:first_pts=0"),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+            ]);
+        }
+        let name = if camera { CAMERA } else { AUDIO };
+        Self::start(cmd.arg(folder.join(name)), name)
+    }
+
+    fn device_input(cmd: &mut Command, id: &str, camera: bool) -> Result<(), String> {
+        if id.is_empty() || id.contains(':') {
+            return Err(
+                "Cannot identify this input. Refresh the device list and try again.".into(),
+            );
+        }
         #[cfg(windows)]
         {
             let kind = if camera { "video" } else { "audio" };
@@ -314,24 +353,7 @@ impl Encoder {
                 format!("none:{id}")
             });
         }
-        if camera {
-            video(
-                &mut cmd,
-                epoch,
-                "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1",
-            );
-        } else {
-            cmd.args([
-                "-vn",
-                "-af",
-                &format!("asetpts=PTS-{epoch:.6}/TB,aresample=48000:async=1:first_pts=0"),
-                "-c:a",
-                "aac",
-                "-b:a",
-                "160k",
-            ]);
-        }
-        Self::start(cmd, folder, if camera { CAMERA } else { AUDIO })
+        Ok(())
     }
 
     fn problem(&mut self, reason: impl std::fmt::Display) -> String {
@@ -444,6 +466,29 @@ fn video(cmd: &mut Command, epoch: f64, filter: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn directshow_uses_device_aliases_not_names_with_colons() {
+        let mut inputs = Inputs::default();
+        devices(
+            r#"[dshow @ stub] "Mic In (Wave:XLR)" (audio)
+[dshow @ stub]   Alternative name "@device_cm_audio"
+[dshow @ stub] "Camera:1" (video)
+[dshow @ stub]   Alternative name "@device_pnp_video"
+[dshow @ stub] "Other microphone" (audio)"#,
+            &mut inputs,
+        );
+        assert_eq!(
+            inputs.audio[0],
+            ("@device_cm_audio".into(), "Mic In (Wave:XLR)".into())
+        );
+        assert_eq!(
+            inputs.camera[0],
+            ("@device_pnp_video".into(), "Camera:1".into())
+        );
+        assert_eq!(inputs.audio[1].0, "Other microphone");
+    }
 
     #[test]
     #[ignore = "requires FFmpeg with H.264"]

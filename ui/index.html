@@ -9,8 +9,17 @@
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
   <div id="inputs" hidden>
     <label>Capture<select class="t-select" id="source" aria-label="Screen or window"></select></label>
-    <label>Microphone<select class="t-select" id="audio"></select></label>
-    <label>Webcam<select class="t-select" id="camera"></select></label>
+    <div class="device"><label for="audio">Microphone</label><select class="t-select" id="audio"></select>
+      <button class="t-btn small" id="test-audio" aria-label="Test microphone" disabled>Test</button>
+    </div>
+    <div class="device"><label for="camera">Webcam</label><select class="t-select" id="camera"></select>
+      <button class="t-btn small" id="test-camera" aria-label="Test webcam" disabled>Test</button>
+    </div>
+    <div id="check" hidden>
+      <canvas id="preview" width="320" height="180" aria-label="Live webcam preview" hidden></canvas>
+      <meter id="level" min="0" max="100" value="0" aria-label="Microphone level" hidden></meter>
+      <small role="status" id="feedback"></small>
+    </div>
     <small id="storage">Drag to choose a region. Original tracks are saved in your screenshot folder.</small>
   </div>
   <div class="record-actions">

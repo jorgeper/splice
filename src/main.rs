@@ -375,6 +375,8 @@ fn main() {
             recording::recording_status,
             recording::recording_stop,
             recording::movie::movie_inputs,
+            recording::movie::preview::movie_test,
+            recording::movie::preview::movie_test_stop,
             project::project_info,
             project::project_save,
             project::project_export,

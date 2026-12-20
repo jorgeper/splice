@@ -76,6 +76,7 @@ struct Video {
 #[derive(Default)]
 pub struct Store {
     state: Mutex<Recording>,
+    preview: AtomicU64,
     next: AtomicU64,
     videos: Mutex<HashMap<String, Video>>,
 }
