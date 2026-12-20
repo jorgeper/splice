@@ -216,42 +216,60 @@ struct Captured {
     at: Duration,
 }
 fn begin(shot: Shot, region: Region, file: NamedTempFile) -> Result<Run, String> {
-    let mut selected = None;
-    for monitor in xcap::Monitor::all().map_err(error)? {
-        if monitor.id().map_err(error)? == shot.monitor_id {
-            selected = Some(monitor);
-            break;
-        }
-    }
-    let monitor = selected.ok_or("The selected display is no longer available.")?;
     let dimensions = shot.image.dimensions();
-    let options = xcap::VideoRecorderOptions::default()
-        .fps(FPS)
-        .captures_cursor(false)
-        .excludes_own_windows(true);
-    let (recorder, frames) = monitor
-        .video_recorder_with_options(options)
-        .map_err(error)?;
-    recorder.start().map_err(error)?;
-    let first = frames
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| {
-            "No recording frame arrived. Check screen capture permissions and try again."
-                .to_string()
-        })
-        .and_then(|frame| prepare(frame, region, dimensions));
-    let first = match first {
-        Ok(first) => first,
-        Err(problem) => {
-            drop(frames);
-            recorder.stop().map_err(error)?;
-            return Err(problem);
-        }
-    };
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
-    let started = Instant::now();
+    let (ready_sender, ready) = mpsc::sync_channel::<Result<Instant, String>>(1);
     let worker = thread::spawn(move || {
+        // Native capture objects (including macOS Objective-C objects) stay
+        // on the thread that creates them; only RGBA frames cross threads.
+        let source = (|| {
+            let mut selected = None;
+            for monitor in xcap::Monitor::all().map_err(error)? {
+                if monitor.id().map_err(error)? == shot.monitor_id {
+                    selected = Some(monitor);
+                    break;
+                }
+            }
+            let monitor = selected.ok_or("The selected display is no longer available.")?;
+            let options = xcap::VideoRecorderOptions::default()
+                .fps(FPS)
+                .captures_cursor(false)
+                .excludes_own_windows(true);
+            let (recorder, frames) = monitor
+                .video_recorder_with_options(options)
+                .map_err(error)?;
+            recorder.start().map_err(error)?;
+            let first = frames
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| {
+                    "No recording frame arrived. Check screen capture permissions and try again."
+                        .to_string()
+                })
+                .and_then(|frame| prepare(frame, region, dimensions));
+            let first = match first {
+                Ok(first) => first,
+                Err(problem) => {
+                    drop(frames);
+                    recorder.stop().map_err(error)?;
+                    return Err(problem);
+                }
+            };
+            Ok::<_, String>((recorder, frames, first))
+        })();
+        let (recorder, frames, first) = match source {
+            Ok(source) => source,
+            Err(problem) => {
+                let _ = ready_sender.send(Err(problem.clone()));
+                return Err(problem);
+            }
+        };
+        let started = Instant::now();
+        if ready_sender.send(Ok(started)).is_err() {
+            drop(frames);
+            recorder.stop().map_err(error)?;
+            return Err("Recording was canceled before it could start.".into());
+        }
         let (sender, receiver) = mpsc::sync_channel(1);
         let reading = stopping.clone();
         // Keep capture independent of compression, with at most one full-size
@@ -288,6 +306,15 @@ fn begin(shot: Shot, region: Region, file: NamedTempFile) -> Result<Run, String>
         stop_result?;
         result
     });
+    let started = match ready.recv() {
+        Ok(Ok(started)) => started,
+        Ok(Err(_)) | Err(_) => {
+            return match join(worker) {
+                Err(problem) => Err(problem),
+                Ok(_) => Err("Recording stopped before it could start.".into()),
+            };
+        }
+    };
     Ok(Run {
         stop,
         started,
