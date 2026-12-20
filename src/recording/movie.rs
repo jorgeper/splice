@@ -153,8 +153,8 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) fn new(root: PathBuf, options: Options) -> Result<Self, String> {
         fs::create_dir_all(&root).map_err(error)?;
-        let name = chrono::Local::now()
-            .format("Video %Y-%m-%d at %H.%M.%S")
+        let name = jiff::ZonedDateTime::now()
+            .strftime("Video %Y-%m-%d at %H.%M.%S")
             .to_string();
         let folder = crate::settings::unused_path(&root, &name);
         fs::create_dir(&folder).map_err(error)?;

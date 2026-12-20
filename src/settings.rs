@@ -233,13 +233,13 @@ fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
 }
 
 pub fn file_name() -> String {
-    chrono::Local::now()
-        .format("Splice %Y-%m-%d at %H.%M.%S.png")
+    jiff::ZonedDateTime::now()
+        .strftime("Splice %Y-%m-%d at %H.%M.%S.png")
         .to_string()
 }
 pub fn recording_name() -> String {
-    chrono::Local::now()
-        .format("Splice %Y-%m-%d at %H.%M.%S.gif")
+    jiff::ZonedDateTime::now()
+        .strftime("Splice %Y-%m-%d at %H.%M.%S.gif")
         .to_string()
 }
 
