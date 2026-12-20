@@ -61,6 +61,8 @@ pub struct Settings {
     pub screen_shortcut: String,
     /// Starts choosing an area to record, and stops a running recording.
     pub record_shortcut: String,
+    /// Recordings show the mouse pointer.
+    pub record_pointer: bool,
     /// `None` uses the Splice folder inside the user's Pictures folder.
     pub save_folder: Option<PathBuf>,
     pub auto_save: bool,
@@ -74,6 +76,7 @@ impl Default for Settings {
             shortcut: DEFAULT_SHORTCUT.into(),
             screen_shortcut: DEFAULT_SCREEN_SHORTCUT.into(),
             record_shortcut: DEFAULT_RECORD_SHORTCUT.into(),
+            record_pointer: true,
             save_folder: None,
             auto_save: false,
             after_capture: AfterCapture::Edit,
@@ -353,6 +356,15 @@ pub fn finish_welcome(app: &AppHandle) -> Result<(), String> {
     next.welcomed = true;
     apply(app, next)
 }
+/// Keeps the choice made on the recording bar for the next recording.
+pub fn show_pointer(app: &AppHandle, show: bool) -> Result<(), String> {
+    let mut next = current(app);
+    if next.record_pointer == show {
+        return Ok(());
+    }
+    next.record_pointer = show;
+    apply(app, next)
+}
 
 #[tauri::command]
 pub async fn settings_read(app: AppHandle) -> Result<View, String> {
@@ -464,6 +476,7 @@ mod tests {
             shortcut: "Control+Shift+Digit4".into(),
             screen_shortcut: "Control+Shift+Digit3".into(),
             record_shortcut: "Control+Shift+Digit5".into(),
+            record_pointer: false,
             save_folder: Some("shots".into()),
             auto_save: true,
             after_capture: AfterCapture::Copy,

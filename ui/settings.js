@@ -47,6 +47,8 @@ function render() {
   }
   $("#afterCapture").value = settings.afterCapture;
   $("#autoSave").checked = settings.autoSave;
+  // The walkthrough has no such row.
+  if ($("#recordPointer")) $("#recordPointer").checked = settings.recordPointer;
   $("#folder").textContent = state.folder;
   $("#resetFolder").hidden = settings.saveFolder === null;
   $("#launchAtLogin").checked = state.launchAtLogin;
@@ -109,6 +111,7 @@ document.addEventListener("keydown", async event => {
 
 $("#afterCapture").onchange = event => write({ afterCapture: event.target.value });
 $("#autoSave").onchange = event => write({ autoSave: event.target.checked });
+if ($("#recordPointer")) $("#recordPointer").onchange = event => write({ recordPointer: event.target.checked });
 $("#chooseFolder").onclick = () => run("settings_choose_folder");
 $("#resetFolder").onclick = () => write({ saveFolder: null });
 $("#showFolder").onclick = () => invoke("settings_show_folder").then(() => show(), show);

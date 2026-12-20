@@ -37,3 +37,11 @@ html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidd
   font-variant-numeric: tabular-nums;
 }
 .record-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }
+.pointer-icon { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Off, the pointer is struck through. On, it is lit like a chosen editor tool. */
+#recording-pointer { position: relative; }
+#recording-pointer[aria-pressed="true"] { --btn-bg: var(--t-accent-soft); --btn-fg: var(--t-link); }
+#recording-pointer[aria-pressed="false"]::after {
+  content: ""; position: absolute; width: 22px; height: 2px; border-radius: 1px;
+  background: currentColor; transform: rotate(-45deg);
+}

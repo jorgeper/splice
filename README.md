@@ -60,7 +60,7 @@ cargo run --locked
 ### Record a short GIF
 
 1. Press **Command + Option + Shift + R** on Mac or **Ctrl + Alt + Shift + R** on Windows, or choose **Record region…** from the Splice menu. The screen freezes as for a screenshot.
-2. Drag over the area to record. A bar beside it shows its size, with **Cancel** and **Record**. Drag again to choose another area. Escape cancels.
+2. Drag over the area to record. A bar beside it shows its size, a pointer button, **Cancel** and **Record**. The pointer button (or P) chooses whether the mouse pointer shows in the recording; Splice remembers the choice, and **Show the pointer in recordings** in Settings sets it too. Drag again to choose another area. Escape cancels.
 3. Choose **Record** (or press Enter). The screen comes back to life, and a small bar beside the area shows a timer and **Stop**. The bar never appears in the recording.
 4. Choose **Stop**, press the shortcut again, or choose **Stop recording** from the menu. The recording opens in its own window, like a screenshot opens in the editor.
 5. Play or pause it with the button in the toolbar, the one on the recording, or Space. **Save GIF** (Command/Ctrl + S) saves it, and **Show in folder** then shows the file. **Copy GIF** (Command/Ctrl + C) puts the GIF file on the clipboard and goes back to the previous app, ready to paste into a chat or an email. Closing the window throws away a recording that was not saved.

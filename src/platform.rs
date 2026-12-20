@@ -49,6 +49,15 @@ mod native {
         // ScreenCaptureKit's recorder excludes this process's windows.
         Ok(())
     }
+    /// ScreenCaptureKit draws the pointer into recordings itself.
+    #[derive(Default)]
+    pub struct PointerSampler;
+    impl PointerSampler {
+        pub fn sample(&mut self) -> Option<crate::recording::Pointer> {
+            None
+        }
+    }
+    pub const RECORDER_DRAWS_POINTER: bool = true;
 }
 
 #[cfg(windows)]
@@ -91,6 +100,138 @@ mod native {
         }
         Ok(())
     }
+
+    /// Windows.Graphics.Capture leaves the pointer out, so recordings draw it themselves.
+    pub const RECORDER_DRAWS_POINTER: bool = false;
+    /// Reads the pointer's picture and place. Its picture is kept until the
+    /// pointer changes shape, since a frame arrives ten times a second.
+    #[derive(Default)]
+    pub struct PointerSampler {
+        shape: Option<(usize, std::sync::Arc<image::RgbaImage>, (i32, i32))>,
+    }
+    impl PointerSampler {
+        pub fn sample(&mut self) -> Option<crate::recording::Pointer> {
+            let mut info = CURSORINFO {
+                cbSize: std::mem::size_of::<CURSORINFO>() as u32,
+                ..Default::default()
+            };
+            if unsafe { GetCursorInfo(&mut info) } == 0
+                || info.flags & CURSOR_SHOWING == 0
+                || info.hCursor.is_null()
+            {
+                return None;
+            }
+            let handle = info.hCursor as usize;
+            if self
+                .shape
+                .as_ref()
+                .is_none_or(|(shape, ..)| *shape != handle)
+            {
+                let (image, hotspot) = unsafe { draw_cursor(info.hCursor)? };
+                self.shape = Some((handle, std::sync::Arc::new(image), hotspot));
+            }
+            let (_, image, (hx, hy)) = self.shape.as_ref()?;
+            Some(crate::recording::Pointer {
+                image: image.clone(),
+                x: info.ptScreenPos.x - hx,
+                y: info.ptScreenPos.y - hy,
+            })
+        }
+    }
+
+    /// Draws a cursor once on black and once on white. Where the two agree the
+    /// cursor is opaque; how far they differ is how see-through it is.
+    unsafe fn draw_cursor(cursor: HCURSOR) -> Option<(image::RgbaImage, (i32, i32))> {
+        use windows_sys::Win32::Graphics::Gdi::*;
+        unsafe {
+            let mut icon = ICONINFO::default();
+            if GetIconInfo(cursor, &mut icon) == 0 {
+                return None;
+            }
+            let size = |bitmap: HBITMAP| {
+                let mut info: BITMAP = std::mem::zeroed();
+                let read = GetObjectW(
+                    bitmap,
+                    std::mem::size_of::<BITMAP>() as i32,
+                    (&mut info as *mut BITMAP).cast(),
+                );
+                (read != 0).then_some((info.bmWidth, info.bmHeight))
+            };
+            // A black-and-white cursor keeps its AND and XOR masks one above the other.
+            let dimensions = if icon.hbmColor.is_null() {
+                size(icon.hbmMask).map(|(w, h)| (w, h / 2))
+            } else {
+                size(icon.hbmColor)
+            };
+            for bitmap in [icon.hbmMask, icon.hbmColor] {
+                if !bitmap.is_null() {
+                    DeleteObject(bitmap);
+                }
+            }
+            let (width, height) = dimensions.filter(|&(w, h)| w > 0 && h > 0)?;
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            if dc.is_null() {
+                return None;
+            }
+            let header = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let info = BITMAPINFO {
+                bmiHeader: header,
+                ..std::mem::zeroed()
+            };
+            let mut bits = std::ptr::null_mut();
+            let bitmap = CreateDIBSection(
+                dc,
+                &info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                std::ptr::null_mut(),
+                0,
+            );
+            if bitmap.is_null() || bits.is_null() {
+                DeleteDC(dc);
+                return None;
+            }
+            let previous = SelectObject(dc, bitmap);
+            let length = (width * height * 4) as usize;
+            let drawn = |background: u8| {
+                std::ptr::write_bytes(bits.cast::<u8>(), background, length);
+                let ok = DrawIconEx(
+                    dc,
+                    0,
+                    0,
+                    cursor,
+                    width,
+                    height,
+                    0,
+                    std::ptr::null_mut(),
+                    DI_NORMAL,
+                ) != 0;
+                GdiFlush();
+                ok.then(|| std::slice::from_raw_parts(bits.cast::<u8>(), length).to_vec())
+            };
+            let on_black = drawn(0);
+            let on_white = drawn(255);
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            let image = crate::recording::pointer_from_backgrounds(
+                width as u32,
+                height as u32,
+                &on_black?,
+                &on_white?,
+            );
+            Some((image, (icon.xHotspot as i32, icon.yHotspot as i32)))
+        }
+    }
+
     pub fn exclude_recording(window: &tauri::WebviewWindow) -> Result<(), String> {
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
         if unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } == 0 {

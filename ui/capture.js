@@ -5,6 +5,7 @@ const hint = document.querySelector("#recording-hint");
 const toolbar = document.querySelector("#recording-toolbar");
 const size = document.querySelector("#recording-size");
 const record = document.querySelector("#start-recording");
+const pointerButton = document.querySelector("#recording-pointer");
 // idle, loading, selecting, ready (an area to record is chosen), finishing
 let phase = "idle";
 // "screenshot" finishes on release; "recording" asks before it starts.
@@ -12,6 +13,14 @@ let mode = "screenshot";
 let anchor;
 let chosen;
 let frameUrl;
+
+function showPointer(show) {
+  pointerButton.setAttribute("aria-pressed", String(show));
+  const label = show ? "Show the pointer" : "Leave the pointer out";
+  pointerButton.setAttribute("aria-label", label);
+  pointerButton.title = `${label} (P)`;
+}
+const pointerShown = () => pointerButton.getAttribute("aria-pressed") === "true";
 
 function point(event) {
   return {
@@ -57,6 +66,11 @@ window.startCapture = async (captureMode = "screenshot") => {
     await image.decode();
     window.getSelection()?.removeAllRanges();
     hint.hidden = mode !== "recording";
+    if (mode === "recording") {
+      // The bar starts with the choice made last time.
+      const view = await invoke("settings_read").catch(() => null);
+      showPointer(view?.settings.recordPointer ?? true);
+    }
     await invoke("reveal");
     phase = "selecting";
   } catch (reason) {
@@ -84,7 +98,7 @@ async function startRecording() {
   if (phase !== "ready" || !chosen) return;
   phase = "finishing";
   try {
-    await invoke("recording_start", { region: chosen });
+    await invoke("recording_start", { region: chosen, pointer: pointerShown() });
   } catch (reason) {
     await invoke("report_capture", { message: String(reason) });
   } finally {
@@ -146,8 +160,11 @@ document.addEventListener("keydown", event => {
   else if (event.key === "Enter" && phase === "ready") {
     event.preventDefault();
     startRecording();
+  } else if (event.key.toLowerCase() === "p" && phase === "ready" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    showPointer(!pointerShown());
   }
 });
 document.addEventListener("contextmenu", event => event.preventDefault());
+pointerButton.onclick = () => showPointer(!pointerShown());
 document.querySelector("#cancel-recording").onclick = () => finish();
 record.onclick = startRecording;

@@ -197,6 +197,7 @@ pub async fn recording_start(
     window: WebviewWindow,
     session: State<'_, Session>,
     region: Region,
+    pointer: bool,
 ) -> Result<(), String> {
     if window.label() != "capture" {
         return Err("Recording must start from a screen selection.".into());
@@ -209,11 +210,15 @@ pub async fn recording_start(
         }
         *state = Recording::Starting;
     }
+    // The next recording starts with the same choice.
+    if let Err(problem) = settings::show_pointer(&app, pointer) {
+        eprintln!("Could not remember the pointer choice: {problem}");
+    }
     let taken = session.lock().map_err(error).map(|mut shot| shot.take());
     let (focus, result) = match taken {
         Ok(Some(shot)) => {
             let focus = shot.focus;
-            (focus, launch(&app, &window, shot, region).await)
+            (focus, launch(&app, &window, shot, region, pointer).await)
         }
         Ok(None) => (None, Err("Capture expired".to_string())),
         Err(problem) => (None, Err(problem)),
@@ -242,12 +247,17 @@ async fn launch(
     window: &WebviewWindow,
     shot: super::Shot,
     region: Region,
+    show_pointer: bool,
 ) -> Result<Run, String> {
     crop(&shot.image, region)?;
-    let dimensions = shot.image.dimensions();
+    let source = Source {
+        region,
+        dimensions: shot.image.dimensions(),
+        origin: (shot.bounds.x, shot.bounds.y),
+    };
     window.hide().map_err(error)?;
     let controls = controls(app)?;
-    place_controls(&controls, shot.bounds, dimensions, region)?;
+    place_controls(&controls, shot.bounds, source.dimensions, region)?;
     controls.show().map_err(error)?;
     if let Some(focus) = shot.focus {
         platform::restore(focus);
@@ -257,7 +267,7 @@ async fn launch(
     let file = NamedTempFile::new_in(folder).map_err(error)?;
     let (monitor, focus) = (shot.monitor_id, shot.focus);
     drop(shot);
-    tauri::async_runtime::spawn_blocking(move || begin(monitor, dimensions, focus, region, file))
+    tauri::async_runtime::spawn_blocking(move || begin(monitor, source, show_pointer, focus, file))
         .await
         .map_err(error)?
 }
@@ -324,45 +334,116 @@ pub async fn recording_stop(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn prepare(
-    frame: xcap::Frame,
-    region: Region,
-    dimensions: (u32, u32),
-) -> Result<RgbaImage, String> {
-    if (frame.width, frame.height) != dimensions {
+/// Checks a frame against the display it came from and keeps the chosen area.
+fn cut(frame: xcap::Frame, source: Source) -> Result<RgbaImage, String> {
+    if (frame.width, frame.height) != source.dimensions {
         return Err(
             "The display changed size during recording. Please select the area again.".into(),
         );
     }
     let image = RgbaImage::from_raw(frame.width, frame.height, frame.raw)
         .ok_or("Invalid recording frame")?;
-    let image = crop(&image, region)?;
+    crop(&image, source.region)
+}
+/// A frame as it goes into the GIF: the area, the pointer drawn on it, and
+/// no larger than `MAX_EDGE`.
+fn compose(area: &RgbaImage, source: Source, pointer: Option<&Pointer>) -> RgbaImage {
+    let mut image = area.clone();
+    if let Some(pointer) = pointer {
+        let (region, origin) = (source.region, source.origin);
+        image::imageops::overlay(
+            &mut image,
+            pointer.image.as_ref(),
+            i64::from(pointer.x) - i64::from(origin.0) - i64::from(region.x),
+            i64::from(pointer.y) - i64::from(origin.1) - i64::from(region.y),
+        );
+    }
     if image.width().max(image.height()) > MAX_EDGE {
-        Ok(image::DynamicImage::ImageRgba8(image)
+        image::DynamicImage::ImageRgba8(image)
             .resize(MAX_EDGE, MAX_EDGE, image::imageops::FilterType::Triangle)
-            .into_rgba8())
+            .into_rgba8()
     } else {
-        Ok(image)
+        image
     }
 }
+/// A new frame of the screen, or only the pointer having moved over the old one.
 struct Captured {
-    frame: xcap::Frame,
+    frame: Option<xcap::Frame>,
     at: Duration,
+    pointer: Option<Pointer>,
+}
+/// The pointer as it looked when a frame arrived: its picture, and where its
+/// top-left corner was in screen coordinates.
+#[derive(Clone)]
+pub struct Pointer {
+    pub image: Arc<RgbaImage>,
+    pub x: i32,
+    pub y: i32,
+}
+impl Pointer {
+    fn key(&self) -> (i32, i32, usize) {
+        (self.x, self.y, Arc::as_ptr(&self.image) as usize)
+    }
+}
+/// Rebuilds a cursor's transparency from two drawings of it, one on black and
+/// one on white, both BGRA. Pixels that invert what is under them (the text
+/// cursor's) come out black, which reads on the light pages most apps show.
+pub fn pointer_from_backgrounds(
+    width: u32,
+    height: u32,
+    on_black: &[u8],
+    on_white: &[u8],
+) -> RgbaImage {
+    RgbaImage::from_fn(width, height, |x, y| {
+        let i = ((y * width + x) * 4) as usize;
+        let (black, white) = (&on_black[i..i + 3], &on_white[i..i + 3]);
+        if white.iter().zip(black).any(|(w, b)| w < b) {
+            return image::Rgba([0, 0, 0, 255]);
+        }
+        let spread = white
+            .iter()
+            .zip(black)
+            .map(|(w, b)| u32::from(w - b))
+            .max()
+            .unwrap_or(0);
+        let alpha = 255 - spread.min(255);
+        if alpha == 0 {
+            return image::Rgba([0, 0, 0, 0]);
+        }
+        let straight = |channel: u8| (u32::from(channel) * 255 / alpha).min(255) as u8;
+        image::Rgba([
+            straight(black[2]),
+            straight(black[1]),
+            straight(black[0]),
+            alpha as u8,
+        ])
+    })
+}
+/// What a frame needs besides its pixels: the area kept, the display's size
+/// and where it sits, which a pointer's place is measured from.
+#[derive(Clone, Copy)]
+struct Source {
+    region: Region,
+    dimensions: (u32, u32),
+    origin: (i32, i32),
 }
 fn begin(
     monitor_id: u32,
-    dimensions: (u32, u32),
+    source: Source,
+    show_pointer: bool,
     focus: Option<platform::Focus>,
-    region: Region,
     file: NamedTempFile,
 ) -> Result<Run, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
     let (ready_sender, ready) = mpsc::sync_channel::<Result<Instant, String>>(1);
+    // Where the recorder cannot draw the pointer, Splice draws it on each frame.
+    let draw_pointer = show_pointer && !platform::RECORDER_DRAWS_POINTER;
     let worker = thread::spawn(move || {
+        let mut pointers = platform::PointerSampler::default();
         // Native capture objects (including macOS Objective-C objects) stay
         // on the thread that creates them; only RGBA frames cross threads.
-        let source = (|| {
+        let opened = (|| {
             let mut selected = None;
             for monitor in xcap::Monitor::all().map_err(error)? {
                 if monitor.id().map_err(error)? == monitor_id {
@@ -373,7 +454,7 @@ fn begin(
             let monitor = selected.ok_or("The selected display is no longer available.")?;
             let options = xcap::VideoRecorderOptions::default()
                 .fps(FPS)
-                .captures_cursor(false)
+                .captures_cursor(show_pointer && platform::RECORDER_DRAWS_POINTER)
                 .excludes_own_windows(true);
             let (recorder, frames) = monitor
                 .video_recorder_with_options(options)
@@ -385,7 +466,10 @@ fn begin(
                     "No recording frame arrived. Check screen capture permissions and try again."
                         .to_string()
                 })
-                .and_then(|frame| prepare(frame, region, dimensions));
+                .and_then(|frame| {
+                    let pointer = draw_pointer.then(|| pointers.sample()).flatten();
+                    Ok((cut(frame, source)?, pointer))
+                });
             let first = match first {
                 Ok(first) => first,
                 Err(problem) => {
@@ -396,13 +480,14 @@ fn begin(
             };
             Ok::<_, String>((recorder, frames, first))
         })();
-        let (recorder, frames, first) = match source {
+        let (recorder, frames, (first, first_pointer)) = match opened {
             Ok(source) => source,
             Err(problem) => {
                 let _ = ready_sender.send(Err(problem.clone()));
                 return Err(problem);
             }
         };
+        let first_pointer_key = first_pointer.as_ref().map(Pointer::key);
         let started = Instant::now();
         if ready_sender.send(Ok(started)).is_err() {
             drop(frames);
@@ -414,27 +499,45 @@ fn begin(
         // Keep capture independent of compression, with at most one full-size
         // frame queued for the encoder.
         let reader = thread::spawn(move || {
+            // A frame the encoder had no room for yet; a newer one replaces it.
+            let mut waiting: Option<xcap::Frame> = None;
+            let mut drawn = first_pointer_key;
             while !reading.load(Ordering::Acquire) {
                 match frames.recv_timeout(Duration::from_millis(100)) {
                     Ok(mut frame) => {
                         while let Ok(newer) = frames.try_recv() {
                             frame = newer;
                         }
-                        match sender.try_send(Captured {
-                            frame,
-                            at: started.elapsed(),
-                        }) {
-                            Ok(()) | Err(TrySendError::Full(_)) => {}
-                            Err(TrySendError::Disconnected(_)) => break,
-                        }
+                        waiting = Some(frame);
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
+                // The screen sends no frame when only the pointer moves, so
+                // its moves are sent on their own.
+                let pointer = draw_pointer.then(|| pointers.sample()).flatten();
+                let key = pointer.as_ref().map(Pointer::key);
+                if waiting.is_none() && key == drawn {
+                    continue;
+                }
+                match sender.try_send(Captured {
+                    frame: waiting.take(),
+                    at: started.elapsed(),
+                    pointer,
+                }) {
+                    Ok(()) => drawn = key,
+                    Err(TrySendError::Full(captured)) => waiting = captured.frame,
+                    Err(TrySendError::Disconnected(_)) => break,
+                }
             }
         });
         let result = encode(
-            file, first, receiver, &stopping, started, region, dimensions,
+            file,
+            (first, first_pointer),
+            receiver,
+            &stopping,
+            started,
+            source,
         );
         stopping.store(true, Ordering::Release);
         let read_result = reader
@@ -463,23 +566,27 @@ fn begin(
 }
 fn encode(
     mut file: NamedTempFile,
-    first: RgbaImage,
+    first: (RgbaImage, Option<Pointer>),
     frames: Receiver<Captured>,
     stop: &AtomicBool,
     started: Instant,
-    region: Region,
-    dimensions: (u32, u32),
+    source: Source,
 ) -> Result<Clip, String> {
-    let (width, height) = first.dimensions();
+    let (mut area, mut pointer) = first;
+    let mut pending = compose(&area, source, pointer.as_ref());
+    let (width, height) = pending.dimensions();
     let mut writer = BufWriter::new(file.as_file_mut());
     let mut encoder = GifEncoder::new_with_speed(&mut writer, 10);
     encoder.set_repeat(Repeat::Infinite).map_err(error)?;
-    let mut pending = first;
     let mut pending_at = Duration::ZERO;
     while !stop.load(Ordering::Acquire) {
         match frames.recv_timeout(Duration::from_millis(100)) {
             Ok(captured) => {
-                let next = prepare(captured.frame, region, dimensions)?;
+                if let Some(frame) = captured.frame {
+                    area = cut(frame, source)?;
+                }
+                pointer = captured.pointer;
+                let next = compose(&area, source, pointer.as_ref());
                 write_frame(
                     &mut encoder,
                     pending,
@@ -772,23 +879,97 @@ mod tests {
             .collect_frames()
             .unwrap()
     }
+    fn display() -> Source {
+        Source {
+            region: region(),
+            dimensions: (12, 10),
+            origin: (100, 50),
+        }
+    }
+    fn frame(color: [u8; 4]) -> xcap::Frame {
+        xcap::Frame::new(
+            12,
+            10,
+            RgbaImage::from_pixel(12, 10, image::Rgba(color)).into_raw(),
+        )
+    }
+    const BLACK: [u8; 4] = [0, 0, 0, 255];
+    const RED: [u8; 4] = [255, 0, 0, 255];
+    /// A 2 x 2 red pointer whose corner is at area pixel (x, y) of `display()`.
+    fn pointer_at(x: i32, y: i32) -> Pointer {
+        Pointer {
+            image: Arc::new(RgbaImage::from_pixel(2, 2, image::Rgba(RED))),
+            x: 100 + 2 + x,
+            y: 50 + 3 + y,
+        }
+    }
+    fn encode_all(
+        first: (RgbaImage, Option<Pointer>),
+        sent: Vec<Captured>,
+        started: Instant,
+    ) -> Result<Clip, String> {
+        let (sender, receiver) = mpsc::sync_channel(0);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        let worker = thread::spawn(move || {
+            encode(
+                NamedTempFile::new().unwrap(),
+                first,
+                receiver,
+                &stopping,
+                started,
+                display(),
+            )
+        });
+        for captured in sent {
+            sender.send(captured).unwrap();
+        }
+        stop.store(true, Ordering::Release);
+        drop(sender);
+        worker.join().unwrap()
+    }
     #[test]
     fn recording_crops_every_pixel_and_rejects_display_changes() {
         let image = source();
-        let frame = xcap::Frame::new(12, 10, image.clone().into_raw());
-        let out = prepare(frame, region(), (12, 10)).unwrap();
+        let out = cut(
+            xcap::Frame::new(12, 10, image.clone().into_raw()),
+            display(),
+        )
+        .unwrap();
         assert_eq!(out.dimensions(), (6, 4));
         for (x, y, pixel) in out.enumerate_pixels() {
             assert_eq!(pixel, image.get_pixel(x + 2, y + 3));
         }
-        assert!(
-            prepare(
-                xcap::Frame::new(12, 10, image.into_raw()),
-                region(),
-                (13, 10)
-            )
-            .is_err()
-        );
+        let changed = Source {
+            dimensions: (13, 10),
+            ..display()
+        };
+        assert!(cut(xcap::Frame::new(12, 10, image.into_raw()), changed).is_err());
+    }
+    #[test]
+    fn the_pointer_is_drawn_where_it_was_on_screen() {
+        let area = RgbaImage::from_pixel(6, 4, image::Rgba(BLACK));
+        let out = compose(&area, display(), Some(&pointer_at(2, 1)));
+        for (x, y, pixel) in out.enumerate_pixels() {
+            let inside = (2..4).contains(&x) && (1..3).contains(&y);
+            assert_eq!(pixel.0, if inside { RED } else { BLACK }, "at {x},{y}");
+        }
+        // Partly outside the area, only the part inside is drawn.
+        let out = compose(&area, display(), Some(&pointer_at(-1, 3)));
+        assert_eq!(out.get_pixel(0, 3).0, RED);
+        assert_eq!(out.get_pixel(1, 3).0, BLACK);
+        assert_eq!(out.get_pixel(0, 2).0, BLACK);
+    }
+    #[test]
+    fn a_cursor_drawn_on_black_and_white_keeps_its_transparency() {
+        // BGRA pixels: opaque blue, clear, half-see-through grey, and inverting.
+        let on_black = [255, 0, 0, 0, 0, 0, 0, 0, 64, 64, 64, 0, 255, 255, 255, 0];
+        let on_white = [255, 0, 0, 0, 255, 255, 255, 0, 192, 192, 192, 0, 0, 0, 0, 0];
+        let image = pointer_from_backgrounds(4, 1, &on_black, &on_white);
+        assert_eq!(image.get_pixel(0, 0).0, [0, 0, 255, 255]);
+        assert_eq!(image.get_pixel(1, 0).0[3], 0);
+        assert_eq!(image.get_pixel(2, 0).0, [128, 128, 128, 127]);
+        assert_eq!(image.get_pixel(3, 0).0, BLACK);
     }
     #[test]
     fn immediate_stop_produces_a_playable_gif() {
@@ -796,12 +977,11 @@ mod tests {
         drop(sender);
         let clip = encode(
             NamedTempFile::new().unwrap(),
-            crop(&source(), region()).unwrap(),
+            (crop(&source(), region()).unwrap(), None),
             receiver,
             &AtomicBool::new(true),
             Instant::now(),
-            region(),
-            (12, 10),
+            display(),
         )
         .unwrap();
         let frames = frames(&clip.file);
@@ -811,42 +991,19 @@ mod tests {
     }
     #[test]
     fn recording_pipeline_preserves_frame_changes_and_elapsed_time() {
-        let (sender, receiver) = mpsc::sync_channel(0);
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
+        let sent = [([0, 255, 0, 255], 100), ([0, 0, 255, 255], 200)]
+            .map(|(color, ms)| Captured {
+                frame: Some(frame(color)),
+                at: Duration::from_millis(ms),
+                pointer: None,
+            })
+            .into();
+        let first = RgbaImage::from_pixel(6, 4, image::Rgba(RED));
         let started = Instant::now() - Duration::from_millis(300);
-        let worker = thread::spawn(move || {
-            encode(
-                NamedTempFile::new().unwrap(),
-                RgbaImage::from_pixel(6, 4, image::Rgba([255, 0, 0, 255])),
-                receiver,
-                &stopping,
-                started,
-                region(),
-                (12, 10),
-            )
-        });
-        for (color, ms) in [([0, 255, 0, 255], 100), ([0, 0, 255, 255], 200)] {
-            sender
-                .send(Captured {
-                    frame: xcap::Frame::new(
-                        12,
-                        10,
-                        RgbaImage::from_pixel(12, 10, image::Rgba(color)).into_raw(),
-                    ),
-                    at: Duration::from_millis(ms),
-                })
-                .unwrap();
-        }
-        stop.store(true, Ordering::Release);
-        let clip = worker.join().unwrap().unwrap();
+        let clip = encode_all((first, None), sent, started).unwrap();
         let frames = frames(&clip.file);
         assert_eq!(frames.len(), 3);
-        for (frame, color) in
-            frames
-                .iter()
-                .zip([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]])
-        {
+        for (frame, color) in frames.iter().zip([RED, [0, 255, 0, 255], [0, 0, 255, 255]]) {
             assert_eq!(frame.buffer().dimensions(), (6, 4));
             assert_eq!(frame.buffer().get_pixel(0, 0).0, color);
         }
@@ -855,45 +1012,67 @@ mod tests {
         assert!(frames[2].delay().numer_denom_ms().0 >= 100);
     }
     #[test]
+    fn the_pointer_moves_over_a_screen_that_does_not_change() {
+        let sent = vec![
+            Captured {
+                frame: None,
+                at: Duration::from_millis(100),
+                pointer: Some(pointer_at(4, 2)),
+            },
+            Captured {
+                frame: None,
+                at: Duration::from_millis(200),
+                pointer: None,
+            },
+        ];
+        let first = RgbaImage::from_pixel(6, 4, image::Rgba(BLACK));
+        let clip = encode_all((first, Some(pointer_at(0, 0))), sent, Instant::now()).unwrap();
+        let frames = frames(&clip.file);
+        assert_eq!(frames.len(), 3);
+        let red_at = |frame: &image::Frame, x, y| frame.buffer().get_pixel(x, y).0 == RED;
+        assert!(red_at(&frames[0], 0, 0) && !red_at(&frames[0], 4, 2));
+        assert!(!red_at(&frames[1], 0, 0) && red_at(&frames[1], 4, 2));
+        // The pointer left the screen: the same screen with no pointer.
+        assert!(frames[2].buffer().pixels().all(|pixel| pixel.0 == BLACK));
+    }
+    #[test]
     fn large_regions_are_scaled_without_changing_aspect_ratio() {
-        let image = RgbaImage::new(1600, 800);
-        let out = prepare(
-            xcap::Frame::new(1600, 800, image.into_raw()),
-            Region {
+        let source = Source {
+            region: Region {
                 x: 0,
                 y: 0,
                 width: 1600,
                 height: 800,
             },
-            (1600, 800),
-        )
-        .unwrap();
-        assert_eq!(out.dimensions(), (1280, 640));
+            dimensions: (1600, 800),
+            origin: (0, 0),
+        };
+        let area = cut(xcap::Frame::new(1600, 800, vec![0; 1600 * 800 * 4]), source).unwrap();
+        assert_eq!(compose(&area, source, None).dimensions(), (1280, 640));
     }
     #[test]
     fn failed_capture_is_reported_and_removes_the_temporary_clip() {
         let (sender, receiver) = mpsc::sync_channel(1);
         sender
             .send(Captured {
-                frame: xcap::Frame::new(13, 10, vec![0; 13 * 10 * 4]),
+                frame: Some(xcap::Frame::new(13, 10, vec![0; 13 * 10 * 4])),
                 at: Duration::from_millis(100),
+                pointer: None,
             })
             .unwrap();
         let file = NamedTempFile::new().unwrap();
         let path = file.path().to_owned();
         let result = encode(
             file,
-            crop(&source(), region()).unwrap(),
+            (crop(&source(), region()).unwrap(), None),
             receiver,
             &AtomicBool::new(false),
             Instant::now(),
-            region(),
-            (12, 10),
+            display(),
         );
         assert!(result.err().unwrap().contains("display changed size"));
         assert!(!path.exists());
     }
-
     // A 2x display at (100, 50), 1000 x 800 points, captured as 2000 x 1600 pixels.
     const DISPLAY: Bounds = Bounds {
         x: 100,
