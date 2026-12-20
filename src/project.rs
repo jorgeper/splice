@@ -441,11 +441,16 @@ pub async fn project_reveal(window: WebviewWindow) -> Result<(), String> {
 #[tauri::command]
 pub async fn project_export(
     window: WebviewWindow,
-    webm: bool,
+    format: export::Format,
     layers: Vec<export::Layer>,
 ) -> Result<Option<String>, String> {
     let path = path(&window)?;
-    let ext = if webm { "webm" } else { "mp4" };
+    let ext = format.extension();
+    let label = match format {
+        export::Format::Mp4 => "MP4",
+        export::Format::Webm => "WebM",
+        export::Format::Gif => "Animated GIF",
+    };
     let Some(selected) = window
         .dialog()
         .file()
@@ -455,7 +460,7 @@ pub async fn project_export(
             settings::recording_name().trim_end_matches(".gif"),
             ext
         ))
-        .add_filter(if webm { "WebM" } else { "MP4" }, &[ext])
+        .add_filter(label, &[ext])
         .blocking_save_file()
     else {
         return Ok(None);
@@ -469,7 +474,7 @@ pub async fn project_export(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let project = Project::load(&path)?;
-        export::render(&project, &path, &destination, webm, &layers)?;
+        export::render(&project, &path, &destination, format, &layers)?;
         Ok(Some(destination.display().to_string()))
     })
     .await

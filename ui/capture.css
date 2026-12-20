@@ -1,9 +1,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; cursor: crosshair; background: transparent; -webkit-user-select: none; user-select: none; touch-action: none; }
 #frame { width: 100%; height: 100%; display: block; pointer-events: none; }
+body:has(#recording-hint:not([hidden])) #frame { filter: brightness(.72); }
 #selection { position: absolute; outline: 1px solid white; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 34%); pointer-events: none; }
 
-/* Choosing an area to record: the same frozen screen, with Splice's own controls on it. */
+/* Only the buttons intercept a drag over the mode hint. */
 .overlay-pill, .overlay-bar {
   position: fixed;
   display: flex;
@@ -18,13 +19,20 @@ html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidd
   top: var(--t-5);
   left: 50%;
   transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--t-2);
   margin: 0;
   padding: var(--t-2) var(--t-4);
   font-size: var(--t-text-sm);
-  cursor: default;
+  pointer-events: none;
 }
+.overlay-pill button { pointer-events: auto; }
+#capture-mode { color: var(--t-link); }
 .record-actions { display: flex; gap: var(--t-2); align-items: center; }
+.record-actions .t-select { width: auto; }
 .overlay-bar:has(#inputs:not([hidden]), > .choice:not([hidden])) {
   flex-direction: column; border-radius: var(--t-r-lg); padding: var(--t-3);
   max-height: calc(100vh - 24px); overflow-y: auto;
@@ -32,7 +40,7 @@ html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidd
 #inputs { width: 100%; }
 #inputs > label, .device { display: flex; align-items: center; justify-content: space-between; gap: var(--t-2); margin-bottom: var(--t-2); }
 .overlay-bar .choice, #inputs .choice { display: flex; align-items: center; justify-content: flex-start; gap: var(--t-1); font-size: var(--t-text-sm); }
-.guiding #frame, .guiding #recording-toolbar { display: none; }
+.guiding #frame, .guiding #recording-toolbar, .guiding #recording-hint { display: none; }
 .guiding #selection { outline: 2px solid #ffc55f; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%); }
 #inputs select { width: 300px; text-overflow: ellipsis; }
 #inputs .device select { margin-left: auto; width: 228px; }
@@ -50,6 +58,7 @@ html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidd
   cursor: default;
 }
 #recording-size {
+  white-space: nowrap;
   margin-inline-end: var(--t-2);
   color: var(--t-muted);
   font-size: var(--t-text-sm);

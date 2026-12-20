@@ -2,6 +2,8 @@ const { invoke, Channel } = window.__TAURI__.core;
 const image = document.querySelector("#frame");
 const box = document.querySelector("#selection");
 const hint = document.querySelector("#recording-hint");
+const captureLabel = document.querySelector("#capture-mode");
+const recordingOptions = document.querySelector("#recording-options");
 const toolbar = document.querySelector("#recording-toolbar");
 const size = document.querySelector("#recording-size");
 const record = document.querySelector("#start-recording");
@@ -73,13 +75,20 @@ async function finish(region = null) {
   }
 }
 
+function showHint() {
+  captureLabel.textContent = mode === "screenshot" ? "Screenshot"
+    : format.value === "project" ? "Video project" : "Animated GIF";
+  recordingOptions.hidden = mode !== "recording" || format.value !== "gif" || !!chosen;
+  hint.hidden = false;
+}
+
 window.startCapture = async (captureMode = "screenshot") => {
   if (phase !== "idle") return;
   phase = "loading";
   document.body.classList.remove("guiding");
   box.hidden = true;
   mode = captureMode === "movie" ? "recording" : captureMode;
-  format.value = "gif";
+  format.value = captureMode === "movie" ? "project" : "gif";
   inputs.hidden = true;
   pointerButton.hidden = false;
   loadingInputs = record.disabled = false;
@@ -91,7 +100,7 @@ window.startCapture = async (captureMode = "screenshot") => {
     image.src = frameUrl;
     await image.decode();
     window.getSelection()?.removeAllRanges();
-    hint.hidden = mode !== "recording";
+    showHint();
     if (mode === "recording") {
       // The bar starts with the choice made last time.
       const view = await invoke("settings_read").catch(() => null);
@@ -108,7 +117,10 @@ window.startCapture = async (captureMode = "screenshot") => {
 
 // Beside the selection: centred below it, above it when there is no room, or inside its bottom edge.
 function placeToolbar() {
-  guide.parentElement.hidden = !chosen || box.hidden || (chosen.width === image.naturalWidth && chosen.height === image.naturalHeight);
+  const region = chosen && !box.hidden && (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight);
+  guide.parentElement.hidden = !region;
+  if (region) hint.hidden = true;
+  else showHint();
   monitorCamera.parentElement.hidden = !camera.value;
   const area = box.getBoundingClientRect();
   toolbar.hidden = false;
@@ -126,15 +138,14 @@ function placeToolbar() {
 function fullScreen() {
   chosen = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight };
   phase = "ready";
-  hint.hidden = true;
   box.hidden = false;
   Object.assign(box.style, { left: "0", top: "0", width: "100%", height: "100%" });
   size.textContent = `${chosen.width} × ${chosen.height}`;
   placeToolbar();
 }
 function videoProject() {
-  fullScreen();
   format.value = "project";
+  fullScreen();
   loadInputs();
 }
 function updateSource() {
@@ -304,6 +315,7 @@ document.addEventListener("pointerdown", event => {
   if (testing || !check.hidden) stopTest();
   phase = "selecting";
   chosen = undefined;
+  hint.hidden = true;
   toolbar.hidden = true;
   anchor = point(event);
   document.body.setPointerCapture(event.pointerId);
@@ -335,7 +347,6 @@ document.addEventListener("pointerup", event => {
   } else if (region) {
     chosen = region;
     phase = "ready";
-    hint.hidden = true;
     if (!inputs.hidden) {
       if (!source.querySelector("[value=region]")) source.add(new Option("Selected region", "region"));
       source.value = "region";
@@ -350,7 +361,7 @@ document.addEventListener("pointerup", event => {
       updateSource();
     } else {
       box.hidden = true;
-      hint.hidden = false;
+      showHint();
     }
   }
 });

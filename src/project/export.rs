@@ -1,5 +1,24 @@
 use super::{AUDIO, CAMERA, Clip, FPS, Project, SCREEN, error, ffmpeg, unavailable};
+use crate::recording::GIF_MAX_EDGE;
 use std::{fs, path::Path, process::Stdio};
+
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Mp4,
+    Webm,
+    Gif,
+}
+
+impl Format {
+    pub(super) fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Webm => "webm",
+            Self::Gif => "gif",
+        }
+    }
+}
 
 // The webview rasterizes each mark once with exactly the same brush and font
 // as the preview. Only these small transparent patches are needed at export.
@@ -20,7 +39,7 @@ fn ranges(clips: &[Clip], include: impl Fn(&Clip) -> bool) -> String {
         .join("+")
 }
 
-fn graph(project: &Project, camera: bool, audio: bool, layers: &[Layer]) -> String {
+fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &[Layer]) -> String {
     let edit = &project.edit;
     let keep = ranges(&edit.clips, |_| true);
     let mut graph = String::new();
@@ -62,6 +81,14 @@ fn graph(project: &Project, camera: bool, audio: bool, layers: &[Layer]) -> Stri
     if let Some(r) = edit.frame_crop {
         graph.push_str(&format!(",crop={}:{}:{}:{}", r.width, r.height, r.x, r.y));
     }
+    if format == Format::Gif {
+        // Per-frame palettes avoid buffering the entire edited recording for a global palette.
+        graph.push_str(&format!(
+            ",scale='min(iw,{GIF_MAX_EDGE})':'min(ih,{GIF_MAX_EDGE})':force_original_aspect_ratio=decrease:flags=lanczos,\
+             setsar=1,format=bgra,split[frames][colors];[colors]palettegen=stats_mode=single[palette];\
+             [frames][palette]paletteuse=new=1:dither=bayer"
+        ));
+    }
     graph.push_str("[out]");
     if audio {
         let input = if camera { 2 } else { 1 };
@@ -85,14 +112,15 @@ pub(super) fn render(
     project: &Project,
     path: &Path,
     destination: &Path,
-    webm: bool,
+    format: Format,
     layers: &[Layer],
 ) -> Result<(), String> {
     if layers.len() != project.edit.annotations.len() {
         return Err("The annotation track changed. Please export again.".into());
     }
     let camera = project.camera && project.edit.clips.iter().any(|c| !c.hidden);
-    let audio = project.audio && project.edit.clips.iter().any(|c| !c.muted);
+    let audio =
+        format != Format::Gif && project.audio && project.edit.clips.iter().any(|c| !c.muted);
     if destination.exists() {
         let existing = destination.canonicalize().map_err(error)?;
         if project
@@ -104,7 +132,7 @@ pub(super) fn render(
     }
     let folder = destination.parent().ok_or("Choose an export folder.")?;
     let tmp = tempfile::Builder::new()
-        .suffix(if webm { ".webm" } else { ".mp4" })
+        .suffix(&format!(".{}", format.extension()))
         .tempfile_in(folder)
         .map_err(error)?
         .into_temp_path();
@@ -151,20 +179,28 @@ pub(super) fn render(
     }
     command
         .arg("-filter_complex")
-        .arg(graph(project, camera, audio, layers))
+        .arg(graph(project, camera, audio, format, layers))
         .args(["-map", "[out]"]);
     if audio {
         command.args([
             "-map",
             "[sound]",
             "-c:a",
-            if webm { "libopus" } else { "aac" },
+            if format == Format::Webm {
+                "libopus"
+            } else {
+                "aac"
+            },
         ]);
     }
-    if webm {
-        command.args([
+    match format {
+        // Equal palette indices can mean different colors on successive frames.
+        Format::Gif => command.args(["-c:v", "gif", "-gifflags", "0", "-loop", "0"]),
+        Format::Webm => command.args([
             "-c:v",
             "libvpx-vp9",
+            "-pix_fmt",
+            "yuv420p",
             "-row-mt",
             "1",
             "-cpu-used",
@@ -173,21 +209,21 @@ pub(super) fn render(
             "30",
             "-b:v",
             "0",
-        ]);
-    } else {
-        command.args([
+        ]),
+        Format::Mp4 => command.args([
             "-c:v",
             "libx264",
+            "-pix_fmt",
+            "yuv420p",
             "-preset",
             "veryfast",
             "-crf",
             "19",
             "-movflags",
             "+faststart",
-        ]);
-    }
+        ]),
+    };
     let output = command
-        .args(["-pix_fmt", "yuv420p"])
         .arg(&tmp)
         .stdin(Stdio::null())
         .output()

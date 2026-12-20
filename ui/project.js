@@ -401,7 +401,7 @@ async function publish() {
     await save();
     status("Exporting…");
     const images = await layers(edit.annotations, project.width, project.height);
-    const path = await invoke("project_export", { webm: $("format").value === "webm", layers: images });
+    const path = await invoke("project_export", { format: $("format").value, layers: images });
     status(path ? `Exported ${path}` : "Export canceled");
   } catch (e) {
     failed(e);

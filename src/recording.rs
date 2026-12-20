@@ -32,7 +32,7 @@ use tempfile::NamedTempFile;
 pub mod movie;
 
 const FPS: u32 = 10;
-const MAX_EDGE: u32 = 1280;
+pub(crate) const GIF_MAX_EDGE: u32 = 1280;
 /// The window with the timer and Stop button.
 const CONTROLS: &str = "recorder";
 /// Space between the selected area and the recording controls, in display units.
@@ -424,13 +424,17 @@ fn cut(frame: xcap::Frame, source: Source) -> Result<RgbaImage, String> {
     crop(&image, source.region)
 }
 /// A frame as it goes into the GIF: the area, the pointer drawn on it, and
-/// no larger than `MAX_EDGE`.
+/// no larger than `GIF_MAX_EDGE`.
 fn compose(area: &RgbaImage, source: Source, pointer: Option<&Pointer>) -> RgbaImage {
     let mut image = area.clone();
     draw_pointer(&mut image, source, pointer);
-    if image.width().max(image.height()) > MAX_EDGE {
+    if image.width().max(image.height()) > GIF_MAX_EDGE {
         image::DynamicImage::ImageRgba8(image)
-            .resize(MAX_EDGE, MAX_EDGE, image::imageops::FilterType::Triangle)
+            .resize(
+                GIF_MAX_EDGE,
+                GIF_MAX_EDGE,
+                image::imageops::FilterType::Triangle,
+            )
             .into_rgba8()
     } else {
         image

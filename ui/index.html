@@ -2,9 +2,12 @@
 <html lang="en"><meta charset="utf-8"><title>Splice</title>
 <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="capture.css">
 <body><img id="frame" alt="" draggable="false"><div id="selection" hidden></div>
-<div id="recording-hint" class="overlay-pill" hidden><span class="t-dot danger" aria-hidden="true"></span>Drag over the area to record · Esc cancels
-  <button class="t-btn small" id="full">Full screen</button>
-  <button class="t-btn small" id="movie">Video project…</button>
+<div id="recording-hint" class="overlay-pill" hidden>
+  <strong id="capture-mode"></strong><span>Drag to select · Esc cancels</span>
+  <span id="recording-options" hidden>
+    <button class="t-btn small" id="full">Full screen</button>
+    <button class="t-btn small" id="movie">Video project…</button>
+  </span>
 </div>
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
   <div id="inputs" hidden>

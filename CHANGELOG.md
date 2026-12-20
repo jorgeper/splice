@@ -6,11 +6,15 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
-- Record a screen, region or window as a video project with optional microphone and webcam tracks. Cut clips, mute audio, position the camera and export MP4 or WebM, then reopen the project to make more changes. Video projects require FFmpeg.
+- Record a screen, region or window as a video project with optional microphone and webcam tracks. Cut clips, mute audio, position the camera and export MP4, WebM or a silent animated GIF, then reopen the project to make more changes. Video projects require FFmpeg.
 - Test the selected microphone with a live level meter or preview the webcam before recording. On Windows, devices with a colon in their name now work in the recorder.
 - Watch your webcam in the movable recording bar and keep the selected region outlined with the rest of the screen dimmed. Both guides are optional and stay out of your recording.
 - Find cuts with video thumbnails and an audio waveform, right-click clips to edit, and drag handles to resize or crop the webcam. Set start and end points to keep or delete a section.
 - Use the screenshot tools on video, including highlights, numbers and solid redactions. Resize annotations in the preview and drag them on the timeline to change when they appear and how long they last.
+
+### Changed
+
+- The screen dims and shows which capture mode is ready: Screenshot, Animated GIF or Video project. The recording bar keeps the region dimensions on one line.
 
 ## 0.3.0-alpha.4 - 2026-12-19
 

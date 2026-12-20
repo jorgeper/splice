@@ -1,4 +1,5 @@
 use super::*;
+use export::Format;
 use std::fs;
 
 #[test]
@@ -99,7 +100,7 @@ fn preview_seeks_and_handles_a_request_past_the_end() {
 }
 
 #[test]
-#[ignore = "requires FFmpeg and FFprobe with H.264, AAC, VP9 and Opus"]
+#[ignore = "requires FFmpeg and FFprobe with H.264, AAC, VP9, Opus and GIF"]
 fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     let folder = tempfile::tempdir().unwrap();
     for (name, input) in [
@@ -148,7 +149,16 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     });
     project.save(&path).unwrap();
     let mut loaded = Project::load(&path).unwrap();
-    assert!(export::render(&loaded, &path, &folder.path().join(SCREEN), false, &[]).is_err());
+    assert!(
+        export::render(
+            &loaded,
+            &path,
+            &folder.path().join(SCREEN),
+            Format::Mp4,
+            &[]
+        )
+        .is_err()
+    );
     let result = folder.path().join("out.mp4");
     let mut layers = vec![];
     for (start, end, fade, rgba) in [
@@ -176,7 +186,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             png: png.into_inner(),
         });
     }
-    export::render(&loaded, &path, &result, false, &layers).unwrap();
+    export::render(&loaded, &path, &result, Format::Mp4, &layers).unwrap();
     let probe = |p: &Path| {
         let out = Command::new("ffprobe")
             .args([
@@ -234,6 +244,33 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         .stdout;
     assert!(samples[2000..40000].iter().any(|&v| v != 0));
     assert!(samples[60000..90000].iter().all(|&v| v == 0));
+    loaded.edit.frame_crop = Some(crate::Region {
+        x: 10,
+        y: 20,
+        width: 300,
+        height: 150,
+    });
+    let gif = folder.path().join("edited.gif");
+    export::render(&loaded, &path, &gif, Format::Gif, &layers).unwrap();
+    let info = probe(&gif);
+    assert_eq!(info["streams"].as_array().unwrap().len(), 1);
+    assert_eq!(info["streams"][0]["codec_name"], "gif");
+    use image::AnimationDecoder;
+    let frames =
+        image::codecs::gif::GifDecoder::new(std::io::BufReader::new(File::open(gif).unwrap()))
+            .unwrap()
+            .into_frames()
+            .collect_frames()
+            .unwrap();
+    assert_eq!(frames.len(), 20);
+    assert_eq!(frames[0].buffer().dimensions(), (300, 150));
+    assert_eq!(frames[0].delay().numer_denom_ms(), (50, 1));
+    assert!(frames[0].buffer()[(270, 124)][0] > 200);
+    assert!(frames[10].buffer()[(270, 124)][2] > 200);
+    assert!(frames[8].buffer()[(30, 20)][1] > 200);
+    assert!(frames[9].buffer()[(30, 20)][0] > 200);
+    assert!(frames[17].buffer()[(30, 20)][2] > 200);
+
     loaded.edit.clips[0].muted = true;
     loaded.edit.clips[0].hidden = true;
     loaded.edit.annotations.clear();
@@ -244,7 +281,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         height: 120,
     });
     let webm = folder.path().join("screen-only.webm");
-    export::render(&loaded, &path, &webm, true, &[]).unwrap();
+    export::render(&loaded, &path, &webm, Format::Webm, &[]).unwrap();
     let info = probe(&webm);
     assert_eq!(info["streams"].as_array().unwrap().len(), 1);
     assert_eq!(info["streams"][0]["codec_name"], "vp9");
