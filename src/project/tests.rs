@@ -26,6 +26,39 @@ fn edits_round_trip_and_reject_overlaps_and_missing_media() {
 }
 
 #[test]
+fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(FILE);
+    fs::write(folder.path().join(SCREEN), b"original").unwrap();
+    fs::write(folder.path().join(CAMERA), b"camera").unwrap();
+    fs::write(&path, r#"{"version":1,"frames":40,"fps":20,"width":320,"height":180,"camera":true,"audio":false,
+        "edit":{"clips":[{"start":20,"end":40,"muted":false,"hidden":false}],"x":97,"y":97,"size":25}}"#).unwrap();
+    let mut project = Project::load(&path).unwrap();
+    assert_eq!(project.edit.crop.right, 100);
+    assert!(project.edit.annotations.is_empty());
+    project.edit.annotations.push(Annotation {
+        tool: Tool::Text,
+        start: 10,
+        end: 20,
+        text: "Click here".into(),
+        color: "#ff5349".into(),
+        points: vec![[80, 90]],
+        size: 3,
+        fade: true,
+    });
+    project.edit.crop.left = 40;
+    project.save(&path).unwrap();
+    project.edit.crop.left = 99;
+    assert!(project.save(&path).is_err());
+    project.edit.crop.left = 0;
+    project.edit.annotations[0].end = 21;
+    assert!(project.save(&path).is_err());
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded.edit.crop.left, 40);
+    assert_eq!(loaded.edit.annotations[0].text, "Click here");
+}
+
+#[test]
 fn preview_seeks_and_handles_a_request_past_the_end() {
     let tmp = NamedTempFile::new().unwrap();
     fs::write(tmp.path(), b"0123456789").unwrap();
@@ -45,11 +78,14 @@ fn preview_seeks_and_handles_a_request_past_the_end() {
 
 #[test]
 #[ignore = "requires FFmpeg and FFprobe with H.264, AAC, VP9 and Opus"]
-fn render_cut_with_camera_and_audio_then_reopen_and_export_screen_only() {
+fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     let folder = tempfile::tempdir().unwrap();
     for (name, input) in [
         (SCREEN, "color=blue:size=320x180:rate=20"),
-        (CAMERA, "color=red:size=640x360:rate=20"),
+        (
+            CAMERA,
+            "color=red:size=640x360:rate=20,drawbox=x=0:y=0:w=320:h=360:color=yellow:t=fill",
+        ),
         (AUDIO, "sine=frequency=880:sample_rate=48000"),
     ] {
         assert!(
@@ -66,6 +102,21 @@ fn render_cut_with_camera_and_audio_then_reopen_and_export_screen_only() {
         .canonicalize()
         .unwrap();
     let mut project = Project::load(&path).unwrap();
+    for (track, dimensions) in [
+        ("screen", (1152, 432)),
+        ("camera", (1152, 432)),
+        ("audio", (2048, 64)),
+    ] {
+        let png = overview::render(&project, &path, track).unwrap();
+        let pixels = image::load_from_memory(&png).unwrap().into_rgba8();
+        assert_eq!(pixels.dimensions(), dimensions);
+        assert!(
+            pixels
+                .pixels()
+                .any(|p| p[3] > 0 && p[0].max(p[1]).max(p[2]) > 100)
+        );
+    }
+    project.edit.crop.left = 50;
     project.edit.clips[0].end = 10;
     project.edit.clips.push(Clip {
         start: 30,
@@ -75,9 +126,34 @@ fn render_cut_with_camera_and_audio_then_reopen_and_export_screen_only() {
     });
     project.save(&path).unwrap();
     let mut loaded = Project::load(&path).unwrap();
-    assert!(export::render(&loaded, &path, &folder.path().join(SCREEN), false).is_err());
+    assert!(export::render(&loaded, &path, &folder.path().join(SCREEN), false, &[]).is_err());
     let result = folder.path().join("out.mp4");
-    export::render(&loaded, &path, &result, false).unwrap();
+    let mut layers = vec![];
+    for (start, end, fade, rgba) in [
+        (3, 17, true, [0, 255, 0, 255]),
+        (9, 11, false, [255, 0, 0, 255]),
+    ] {
+        loaded.edit.annotations.push(Annotation {
+            tool: Tool::Box,
+            start,
+            end,
+            fade,
+            points: vec![[20, 20], [60, 60]],
+            color: "#00ff00".into(),
+            text: String::new(),
+            size: 4,
+        });
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(40, 40, image::Rgba(rgba))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        layers.push(export::Layer {
+            x: 20,
+            y: 20,
+            png: png.into_inner(),
+        });
+    }
+    export::render(&loaded, &path, &result, false, &layers).unwrap();
     let probe = |p: &Path| {
         let out = Command::new("ffprobe")
             .args([
@@ -105,20 +181,27 @@ fn render_cut_with_camera_and_audio_then_reopen_and_export_screen_only() {
     let pixels = ffmpeg()
         .args(["-v", "error", "-i"])
         .arg(&result)
-        .args([
-            "-vf",
-            "crop=2:2:280:144",
-            "-pix_fmt",
-            "rgb24",
-            "-f",
-            "rawvideo",
-            "-",
-        ])
+        .args(["-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         .output()
         .unwrap()
         .stdout;
-    assert_eq!(pixels.len(), 20 * 12);
-    assert!(pixels[0] > 200 && pixels[10 * 12 + 2] > 200);
+    let pixel = |frame: usize, x: usize, y: usize| {
+        let offset = ((frame * 180 + y) * 320 + x) * 3;
+        &pixels[offset..offset + 3]
+    };
+    assert_eq!(pixels.len(), 20 * 320 * 180 * 3);
+    assert!(pixel(0, 260, 144)[2] > 200); // Cropped away.
+    assert!(pixel(0, 280, 144)[0] > 200 && pixel(0, 280, 144)[1] < 30);
+    assert!(pixel(10, 280, 144)[2] > 200); // Hidden after the cut.
+    assert!(pixel(2, 40, 40)[2] > 200);
+    assert!((90..=170).contains(&pixel(5, 40, 40)[1]));
+    assert!(pixel(8, 40, 40)[1] > 200);
+    for frame in 9..11 {
+        assert!(pixel(frame, 40, 40)[0] > 200);
+    }
+    assert!(pixel(11, 40, 40)[1] > 200);
+    assert!((90..=170).contains(&pixel(15, 40, 40)[1]));
+    assert!(pixel(17, 40, 40)[2] > 200);
     let samples = ffmpeg()
         .args(["-v", "error", "-i"])
         .arg(&result)
@@ -130,8 +213,9 @@ fn render_cut_with_camera_and_audio_then_reopen_and_export_screen_only() {
     assert!(samples[60000..90000].iter().all(|&v| v == 0));
     loaded.edit.clips[0].muted = true;
     loaded.edit.clips[0].hidden = true;
+    loaded.edit.annotations.clear();
     let webm = folder.path().join("screen-only.webm");
-    export::render(&loaded, &path, &webm, true).unwrap();
+    export::render(&loaded, &path, &webm, true, &[]).unwrap();
     let info = probe(&webm);
     assert_eq!(info["streams"].as_array().unwrap().len(), 1);
     assert_eq!(info["streams"][0]["codec_name"], "vp9");

@@ -1,6 +1,15 @@
 use super::{AUDIO, CAMERA, Clip, FPS, Project, SCREEN, error, ffmpeg, unavailable};
 use std::{fs, path::Path, process::Stdio};
 
+// The webview rasterizes each mark once with exactly the same brush and font
+// as the preview. Only these small transparent patches are needed at export.
+#[derive(serde::Deserialize)]
+pub struct Layer {
+    pub x: u32,
+    pub y: u32,
+    pub png: Vec<u8>,
+}
+
 // Make one continuous pass over the originals, even for a heavily cut timeline.
 fn ranges(clips: &[Clip], include: impl Fn(&Clip) -> bool) -> String {
     clips
@@ -11,22 +20,46 @@ fn ranges(clips: &[Clip], include: impl Fn(&Clip) -> bool) -> String {
         .join("+")
 }
 
-fn graph(project: &Project, camera: bool, audio: bool) -> String {
+fn graph(project: &Project, camera: bool, audio: bool, layers: &[Layer]) -> String {
     let edit = &project.edit;
     let keep = ranges(&edit.clips, |_| true);
     let mut graph = String::new();
     let mut video = "[0:v]";
     if camera {
-        let width = (project.width.min(project.height * 16 / 9) * edit.size / 100 / 2 * 2).max(2);
-        let height = (width * 9 / 16 / 2 * 2).max(2);
+        let c = &edit.crop;
+        let left = 640 * c.left / 100;
+        let top = 360 * c.top / 100;
+        let cw = 640 * c.right / 100 - left;
+        let ch = 360 * c.bottom / 100 - top;
+        let base = project.width.min(project.height * 16 / 9) * edit.size / 100;
+        let width = (base * cw / 640 / 2 * 2).max(2);
+        let height = (base * ch / 640 / 2 * 2).max(2);
         let visible = ranges(&edit.clips, |c| !c.hidden);
         graph.push_str(&format!(
-            "[1:v]scale={width}:{height}[cam];[0:v][cam]overlay=x=(W-w)*{}/100:y=(H-h)*{}/100:eof_action=pass:enable='{visible}'[video];",
+            "[1:v]crop={cw}:{ch}:{left}:{top}:exact=1,scale={width}:{height},setsar=1[cam];[0:v][cam]overlay=x=(W-w)*{}/100:y=(H-h)*{}/100:eof_action=pass:enable='{visible}'[video];",
             edit.x, edit.y
         ));
         video = "[video]";
     }
-    graph.push_str(&format!("{video}select='{keep}',setpts=N/({FPS}*TB)[out]"));
+    graph.push_str(&format!("{video}select='{keep}',settb=1/{FPS},setpts=N"));
+    for (i, (mark, layer)) in edit.annotations.iter().zip(layers).enumerate() {
+        let input = 1 + usize::from(camera) + usize::from(audio) + i;
+        let start = mark.start;
+        let end = mark.end - 1;
+        let fade = 4.min((end - start) / 2);
+        graph.push_str(&format!("[base{i}];[{input}:v]format=rgba,"));
+        if mark.fade && fade > 0 {
+            graph.push_str(&format!(
+                "fade=in:0:{fade}:alpha=1,fade=out:{}:{fade}:alpha=1,",
+                end + 1 - start - fade
+            ));
+        }
+        graph.push_str(&format!(
+            "setpts=PTS+{start}[mark{i}];[base{i}][mark{i}]overlay={}:{}:eof_action=pass:enable='between(n,{start},{end})'",
+            layer.x, layer.y
+        ));
+    }
+    graph.push_str("[out]");
     if audio {
         let input = if camera { 2 } else { 1 };
         // Exactly one audio block per screen frame. Cutting by AAC packet
@@ -50,7 +83,11 @@ pub(super) fn render(
     path: &Path,
     destination: &Path,
     webm: bool,
+    layers: &[Layer],
 ) -> Result<(), String> {
+    if layers.len() != project.edit.annotations.len() {
+        return Err("The annotation track changed. Please export again.".into());
+    }
     let camera = project.camera && project.edit.clips.iter().any(|c| !c.hidden);
     let audio = project.audio && project.edit.clips.iter().any(|c| !c.muted);
     if destination.exists() {
@@ -82,9 +119,36 @@ pub(super) fn render(
             .args(["-protocol_whitelist", "file", "-f", "mov", "-i"])
             .arg(path.with_file_name(track));
     }
+    let images = tempfile::tempdir().map_err(error)?;
+    for (i, (mark, layer)) in project.edit.annotations.iter().zip(layers).enumerate() {
+        if layer.x >= project.width
+            || layer.y >= project.height
+            || !layer.png.starts_with(b"\x89PNG\r\n\x1a\n")
+        {
+            return Err("Invalid annotation image.".into());
+        }
+        let png = images.path().join(format!("mark{i}.png"));
+        fs::write(&png, &layer.png).map_err(error)?;
+        let duration = f64::from(mark.end - mark.start) / f64::from(FPS);
+        command
+            .args([
+                "-f",
+                "image2",
+                "-pattern_type",
+                "none",
+                "-loop",
+                "1",
+                "-framerate",
+                &FPS.to_string(),
+                "-t",
+                &duration.to_string(),
+                "-i",
+            ])
+            .arg(png);
+    }
     command
         .arg("-filter_complex")
-        .arg(graph(project, camera, audio))
+        .arg(graph(project, camera, audio, layers))
         .args(["-map", "[out]"]);
     if audio {
         command.args([

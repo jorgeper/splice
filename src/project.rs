@@ -21,6 +21,7 @@ use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
 mod export;
+mod overview;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +30,47 @@ pub const SCREEN: &str = "screen.mp4";
 pub const CAMERA: &str = "camera.mp4";
 pub const AUDIO: &str = "audio.m4a";
 const FILE: &str = "project.splice";
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Crop {
+    left: u32,
+    right: u32,
+    top: u32,
+    bottom: u32,
+}
+
+impl Default for Crop {
+    fn default() -> Self {
+        Self {
+            left: 0,
+            right: 100,
+            top: 0,
+            bottom: 100,
+        }
+    }
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Tool {
+    Arrow,
+    Box,
+    Pen,
+    Text,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Annotation {
+    tool: Tool,
+    start: u32,
+    end: u32,
+    color: String,
+    size: u32,
+    points: Vec<[u32; 2]>,
+    text: String,
+    fade: bool,
+}
 
 pub fn ffmpeg() -> Command {
     #[cfg(target_os = "macos")]
@@ -64,6 +106,10 @@ pub struct Clip {
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Edit {
     clips: Vec<Clip>,
+    #[serde(default)]
+    crop: Crop,
+    #[serde(default)]
+    annotations: Vec<Annotation>,
     // Percent of the available travel, so even a resized camera stays inside the image.
     x: u32,
     y: u32,
@@ -109,6 +155,8 @@ impl Project {
                 x: 97,
                 y: 97,
                 size: 25,
+                crop: Crop::default(),
+                annotations: vec![],
             },
         };
         project.save(&path)?;
@@ -120,6 +168,14 @@ impl Project {
             return Err("Unsupported Splice project version or frame rate.".into());
         }
         let edit = &self.edit;
+        let crop = &edit.crop;
+        if crop.right > 100
+            || crop.bottom > 100
+            || crop.right.saturating_sub(crop.left) < 15
+            || crop.bottom.saturating_sub(crop.top) < 15
+        {
+            return Err("Invalid webcam crop.".into());
+        }
         if ![self.width, self.height]
             .into_iter()
             .all(|n| (2..=16384).contains(&n) && n % 2 == 0)
@@ -132,11 +188,37 @@ impl Project {
             return Err("Invalid video size, camera placement or clip count (1–256).".into());
         }
         let mut previous = 0;
+        let mut duration = 0;
         for clip in &edit.clips {
             if clip.start < previous || clip.start >= clip.end || clip.end > self.frames {
                 return Err("Invalid or overlapping clip range.".into());
             }
             previous = clip.end;
+            duration += clip.end - clip.start;
+        }
+        if edit.annotations.len() > 32 {
+            return Err("A video can have up to 32 annotations.".into());
+        }
+        for mark in &edit.annotations {
+            if mark.start >= mark.end
+                || mark.end > duration
+                || !(1..=256).contains(&mark.size)
+                || mark.color.len() != 7
+                || !mark.color.starts_with('#')
+                || !mark.color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                || mark.text.chars().count() > 500
+                || match mark.tool {
+                    Tool::Text => mark.points.len() != 1 || mark.text.trim().is_empty(),
+                    Tool::Arrow | Tool::Box => mark.points.len() != 2,
+                    Tool::Pen => !(1..=2048).contains(&mark.points.len()),
+                }
+                || mark
+                    .points
+                    .iter()
+                    .any(|[x, y]| *x > self.width || *y > self.height)
+            {
+                return Err("Invalid video annotation or time range.".into());
+            }
         }
         Ok(())
     }
@@ -153,7 +235,7 @@ impl Project {
 
     fn load(path: &Path) -> Result<Self, String> {
         let file = File::open(path).map_err(error)?;
-        if file.metadata().map_err(error)?.len() > 128 * 1024 {
+        if file.metadata().map_err(error)?.len() > MAX_BYTES {
             return Err("This project file is too large.".into());
         }
         let project: Self =
@@ -177,7 +259,10 @@ impl Project {
         self.validate()?;
         let mut tmp =
             NamedTempFile::new_in(path.parent().ok_or("Missing project folder")?).map_err(error)?;
-        serde_json::to_writer_pretty(&mut tmp, self).map_err(error)?;
+        serde_json::to_writer(&mut tmp, self).map_err(error)?;
+        if tmp.as_file().metadata().map_err(error)?.len() > MAX_BYTES {
+            return Err("Too much drawing data to save this project.".into());
+        }
         tmp.as_file().sync_all().map_err(error)?;
         tmp.persist(path).map_err(error)?;
         Ok(())
@@ -277,6 +362,20 @@ pub async fn project_info(window: WebviewWindow) -> Result<Project, String> {
 }
 
 #[tauri::command]
+pub async fn project_overview(
+    window: WebviewWindow,
+    track: String,
+) -> Result<tauri::ipc::Response, String> {
+    let path = path(&window)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = Project::load(&path)?;
+        overview::render(&project, &path, &track).map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
 pub async fn project_save(window: WebviewWindow, edit: Edit) -> Result<(), String> {
     let path = path(&window)?;
     let mut project = Project::load(&path)?;
@@ -290,7 +389,11 @@ pub async fn project_reveal(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn project_export(window: WebviewWindow, webm: bool) -> Result<Option<String>, String> {
+pub async fn project_export(
+    window: WebviewWindow,
+    webm: bool,
+    layers: Vec<export::Layer>,
+) -> Result<Option<String>, String> {
     let path = path(&window)?;
     let ext = if webm { "webm" } else { "mp4" };
     let Some(selected) = window
@@ -316,7 +419,7 @@ pub async fn project_export(window: WebviewWindow, webm: bool) -> Result<Option<
     }
     tauri::async_runtime::spawn_blocking(move || {
         let project = Project::load(&path)?;
-        export::render(&project, &path, &destination, webm)?;
+        export::render(&project, &path, &destination, webm, &layers)?;
         Ok(Some(destination.display().to_string()))
     })
     .await

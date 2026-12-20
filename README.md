@@ -75,11 +75,12 @@ Build from source as above. Video recording and export use **FFmpeg** (not bundl
 
 1. Choose **Record video project…** in the tray or menu bar. The default is the entire display under the pointer. Drag to select a region, or choose an open window in **Capture**. You can also use the recording shortcut and switch **GIF** to **Video project**. Window capture follows that window, without the pointer; keep it open, unminimized and the same size during the take.
 2. The microphone and webcam start **Off**. Choose either or both and allow access if prompted. Click **Test** beside the microphone and speak to check the level meter, or **Test** beside the webcam to see a live preview. Each test stops after ten seconds or when you click **Stop**, change devices, cancel or start recording. Tests don't save media. Click **Record** to start the take. The microphone records the chosen input, not system playback. Stop with the recording bar, shortcut or menu.
-3. In the editor, **Space** plays or pauses; drag the playhead or step with the arrow keys. Mark **In** and **Out** (I and O), then **Delete range** or **Keep range**. Or **Split** (S), click a clip and **Delete clip**. Cuts affect all tracks together. Undo and redo with the buttons or Command/Ctrl + Z and Command/Ctrl + Shift + Z.
-4. Mute audio or hide the webcam for the selected clip. Drag the webcam in the preview or pick a corner and use the size slider. Placement applies to the whole project.
-5. **Export…** writes a separate MP4 (H.264/AAC) or WebM (VP9/Opus). **Show project** reveals the editable file. Use **Open video project…** from the tray or menu bar and choose `project.splice` to edit and export again.
+3. Use the filmstrips and audio waveform to find an edit. **Space** plays or pauses; drag the playhead or step with the arrow keys. Right-click a track to **Split here**, mark a range or delete a clip. You can also mark **In** and **Out** (I and O), then **Delete range** or **Keep range**. Cuts affect all tracks together. Undo and redo with the buttons or Command/Ctrl + Z and Command/Ctrl + Shift + Z.
+4. Mute audio or hide the webcam for the selected clip. Click the webcam in the preview, drag to move it or drag a white corner to resize. Choose **Crop**, drag the gold handles, then choose **Done**. **Reset** restores the full camera view. Placement and cropping apply to the whole project.
+5. Choose **Annotate** and draw an arrow, rectangle or pen stroke, or click with the text tool to add a caption. Each annotation lasts for the marked range, or up to three seconds from the playhead. Turn **Fade** on or off. Click an annotation on its timeline row to move or restyle it, mark new In and Out points and choose **Use range** to retime it, or press Delete to remove it. Choose **Done** to return to the video.
+6. **Export…** writes a separate MP4 (H.264/AAC) or WebM (VP9/Opus) with the crop and annotations applied. **Show project** reveals the editable file. Use **Open video project…** from the tray or menu bar and choose `project.splice` to edit and export again.
 
-Every take creates a dated folder in the screenshot folder, even if automatic screenshot saving is off. Keep `project.splice`, `screen.mp4` and any `camera.mp4` and `audio.m4a` together. Edits save automatically; undo history is per session. **The source recordings still include material you cut, muted or hid.** Share the export, not the project folder. Video uses a 20 fps timeline and supports up to 256 clips.
+Every take creates a dated folder in the screenshot folder, even if automatic screenshot saving is off. Keep `project.splice`, `screen.mp4` and any `camera.mp4` and `audio.m4a` together. Edits save automatically; undo history is per session. **The source recordings still include material you cut, muted or hid.** Share the export, not the project folder. Video uses a 20 fps timeline and supports up to 256 clips and 32 annotations.
 
 ## Build the installers
 
@@ -87,7 +88,7 @@ Pushing a version tag runs the `release` workflow, which builds the Windows inst
 
 ## Verify a build
 
-For video, run `bun test scripts/timeline.test.js` and, with FFmpeg and FFprobe installed, `cargo test --locked -- --include-ignored`. The media tests generate synthetic tracks, check cuts, audio and webcam visibility and render both export formats without accessing a camera or microphone.
+For video, run `bun test scripts/timeline.test.js` and, with FFmpeg and FFprobe installed, `cargo test --locked -- --include-ignored`. The media tests generate synthetic tracks, check previews, cuts, audio, camera crops and annotation timing, and render both export formats without accessing a camera or microphone.
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`. The crop test compares every exported pixel against a synthetic source. The capture backend uses ScreenCaptureKit on macOS and Windows.Graphics.Capture on Windows via xcap.
 

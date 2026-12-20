@@ -8,6 +8,7 @@ What changed for the people who use Splice, newest first.
 
 - Record a screen, region or window as a video project with optional microphone and webcam tracks. Cut clips, mute audio, position the camera and export MP4 or WebM, then reopen the project to make more changes. Video projects require FFmpeg.
 - Test the selected microphone with a live level meter or preview the webcam before recording. On Windows, devices with a colon in their name now work in the recorder.
+- Find cuts with video thumbnails and an audio waveform, right-click clips to edit, and drag handles to resize or crop the webcam. Add timed arrows, rectangles, freehand drawings and text with optional fades.
 
 ## 0.3.0-alpha.4 - 2026-12-19
 

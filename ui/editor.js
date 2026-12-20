@@ -297,10 +297,7 @@ function draw(mark) {
       }
       break;
     case "text": {
-      const height = size*5;
-      ctx.font = '600 '+height+'px system-ui';
-      ctx.textBaseline = "top";
-      mark.value.split("\n").forEach((line,i) => ctx.fillText(line,a.x,a.y+i*height*1.2));
+      drawCaption(ctx, a, size, mark.value);
       break;
     }
     case "step": {
@@ -376,13 +373,6 @@ function position(event) {
   const pixel = (offset, displayed, original) => Math.round(Math.min(1,Math.max(0,offset/displayed))*original);
   return { x:viewport.x+pixel(event.clientX-rect.left,rect.width,viewport.w),
     y:viewport.y+pixel(event.clientY-rect.top,rect.height,viewport.h) };
-}
-function arrowWings({a,b,size}) {
-  const angle = Math.atan2(b.y-a.y,b.x-a.x);
-  const head = Math.min(size*5, Math.hypot(b.x-a.x,b.y-a.y)*.65);
-  return [-.52,.52].map(offset => ({
-    x:b.x-head*Math.cos(angle+offset), y:b.y-head*Math.sin(angle+offset)
-  }));
 }
 function arrowHeads(mark) {
   if (mark.ends === "none") return [];

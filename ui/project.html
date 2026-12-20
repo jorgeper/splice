@@ -11,16 +11,38 @@
   <button class="t-btn quiet small" id="save" title="Save project (Ctrl/Command S)">Save</button>
   <button class="t-btn small" id="undo" title="Undo (Ctrl/Command Z)">Undo</button>
   <button class="t-btn small" id="redo" title="Redo (Ctrl/Command Shift Z)">Redo</button>
+  <button class="t-btn quiet small" id="annotate" aria-expanded="false" aria-controls="tools"><svg><use href="tofu/icons.svg#edit"></use></svg>Annotate</button>
   <span class="spacer"></span>
   <select class="t-select" id="format" aria-label="Export format">
     <option value="mp4">MP4 · H.264</option><option value="webm">WebM · VP9</option>
   </select>
   <button class="t-btn primary" id="export">Export…</button>
+  <div id="tools" class="row" role="toolbar" aria-label="Video annotations" hidden>
+    <button class="t-btn small icon quiet" data-tool="arrow" aria-label="Arrow" title="Arrow"><svg><use href="tofu/icons.svg#arrow-up-right"></use></svg></button>
+    <button class="t-btn small icon quiet" data-tool="box" aria-label="Rectangle" title="Rectangle"><svg><use href="tofu/icons.svg#square"></use></svg></button>
+    <button class="t-btn small icon quiet" data-tool="pen" aria-label="Pen" title="Pen"><svg><use href="tofu/icons.svg#edit"></use></svg></button>
+    <button class="t-btn small icon quiet" data-tool="text" aria-label="Text" title="Text"><svg><use href="tofu/icons.svg#type"></use></svg></button>
+    <input type="color" id="color" value="#ff5349" aria-label="Annotation color" title="Color">
+    <input type="range" id="weight" min="1" max="16" value="5" aria-label="Annotation size" title="Size">
+    <label><input type="checkbox" id="fade" checked> Fade</label>
+    <span class="spacer"></span>
+    <button class="t-btn quiet small" id="rewrite" hidden>Edit text</button>
+    <button class="t-btn small" id="retime" hidden>Use range</button>
+    <button class="t-btn small icon quiet" id="erase" aria-label="Remove annotation" title="Remove annotation" hidden><svg><use href="tofu/icons.svg#delete"></use></svg></button>
+    <button class="t-btn small" id="done">Done</button>
+  </div>
 </header>
 <main>
   <div id="picture">
     <video id="screen" muted playsinline preload="auto" aria-label="Screen recording"></video>
-    <video id="camera" muted playsinline preload="auto" aria-label="Drag to move webcam" hidden></video>
+    <div id="pip" hidden>
+      <div id="viewport"><video id="camera" muted playsinline preload="auto" aria-label="Drag to move webcam"></video></div>
+      <div id="handles" hidden>
+        <span data-grip="nw"></span><span data-grip="ne"></span><span data-grip="sw"></span><span data-grip="se"></span>
+        <span data-grip="n"></span><span data-grip="s"></span><span data-grip="w"></span><span data-grip="e"></span>
+      </div>
+    </div>
+    <canvas id="ink" aria-label="Draw on the video"></canvas>
     <audio id="audio" preload="auto"></audio>
   </div>
 </main>
@@ -39,6 +61,7 @@
   <div id="timeline">
     <input type="range" min="0" step="1" id="seek" aria-label="Playhead">
     <div id="lanes"></div>
+    <div id="notes" hidden></div>
     <div id="selection" hidden></div>
     <div id="head"></div>
   </div>
@@ -47,6 +70,10 @@
     <label id="mic" hidden><input type="checkbox" id="mute"> Mute clip</label>
     <label id="webcam" hidden><input type="checkbox" id="hide"> Hide webcam in clip</label>
     <span class="spacer"></span>
+    <div id="cameraTools" class="row" hidden>
+      <button class="t-btn small" id="crop" aria-pressed="false" title="Drag webcam edges to crop"><svg><use href="tofu/icons.svg#crop"></use></svg><span>Crop</span></button>
+      <button class="t-btn small quiet" id="uncrop" hidden>Reset</button>
+    </div>
     <label id="position" hidden>Webcam
       <select class="t-select" id="corner" aria-label="Webcam corner">
         <option value="custom" disabled>Custom</option>
@@ -58,6 +85,17 @@
   </div>
 </section>
 <footer><span id="status" role="status">Opening project…</span><output id="marks"></output></footer>
+<div id="clipMenu" popover aria-label="Timeline actions"></div>
+<dialog class="t-dialog" id="entry"><form method="dialog">
+  <label class="t-dialog-title" for="caption">Annotation text</label>
+  <textarea class="t-textarea" id="caption" maxlength="500" rows="3" required></textarea>
+  <div class="t-dialog-acts">
+    <button type="button" class="t-btn" id="cancelText">Cancel</button>
+    <button class="t-btn primary" value="ok">Apply</button>
+  </div>
+</form></dialog>
+<script src="vendor/ink.js"></script>
+<script src="marks.js"></script>
 <script type="module" src="project.js"></script>
 </body>
 </html>
