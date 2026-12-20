@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.3.0-alpha.5 - 2026-12-20
+
 ### Added
 
 - Record a screen, region or window as a video project with optional microphone and webcam tracks. Cut clips, mute audio, position the camera and export MP4, WebM or a silent animated GIF, then reopen the project to make more changes. Video projects require FFmpeg.
