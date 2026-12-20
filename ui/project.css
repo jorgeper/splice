@@ -12,11 +12,13 @@ header { border-bottom: 1px solid var(--t-hair); flex-wrap: wrap; }
 svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .t-btn[aria-pressed="true"], #annotate[aria-expanded="true"] { --btn-bg: var(--t-accent-soft); --btn-fg: var(--t-link); }
 #tools { flex-basis: 100%; padding-top: var(--t-1); border-top: 1px solid var(--t-hair); }
-#color { width: 26px; height: 25px; padding: 0; border: 0; cursor: pointer; background: none; }
-#weight { width: 84px; }
+#tools .t-btn.icon { min-width: 28px; min-height: 28px; width: 28px; height: 28px; padding: 4px; }
+#tools .tool-icon { width: 16px; height: 16px; }
+#options { gap: var(--t-1) var(--t-2); }
 #caption { margin-block: var(--t-2); }
 .spacer { flex: 1; }
-main { display: grid; place-items: center; background: var(--t-desk); overflow: hidden; }
+main { position: relative; display: grid; place-items: center; background: var(--t-desk); overflow: hidden; }
+#frameView.cropped { overflow: hidden; }
 #picture { position: relative; background: #111; }
 video { display: block; width: 100%; height: 100%; }
 #screen { cursor: pointer; }
@@ -28,7 +30,7 @@ video { display: block; width: 100%; height: 100%; }
 #handles, #ink { position: absolute; inset: 0; width: 100%; height: 100%; }
 #ink { pointer-events: none; touch-action: none; }
 #ink.drawing { pointer-events: auto; cursor: crosshair; }
-#ink.moving { cursor: move; }
+#ink.selecting { cursor: default; }
 #handles span {
   position: absolute; width: 11px; height: 11px; border-radius: 50%; background: white; box-shadow: 0 0 3px #000;
   transform: translate(-50%, -50%); top: 50%; left: 50%;
@@ -72,8 +74,12 @@ video { display: block; width: 100%; height: 100%; }
 .note-row button {
   position: absolute; height: 100%; min-width: 4px; border: 0; border-radius: 5px; color: white; background: #84491c;
   text-align: left; font: inherit; font-size: 11px; padding: 0; text-indent: 6px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; cursor: grab; touch-action: none;
 }
+.note-row button:active { cursor: grabbing; }
+.note-row .edge { position: absolute; top: 0; bottom: 0; width: min(20%, 10px); cursor: ew-resize; background: #ffffff38; }
+.note-row .start { left: 0; }
+.note-row .end { right: 0; }
 .note-row button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px #ffc55f; }
 #clipMenu { position: fixed; inset: auto; padding: 4px; margin: 0; background: var(--t-elevated);
   border: 1px solid var(--t-hair); border-radius: var(--t-r-md); box-shadow: var(--t-shadow); }
@@ -82,14 +88,15 @@ video { display: block; width: 100%; height: 100%; }
 #head, #selection { position: absolute; pointer-events: none; bottom: 0; top: 16px; }
 #head { background: var(--t-link); width: 2px; }
 #selection { background: #ffb00030; border-inline: 2px solid #ffb000; }
-#size { width: 100px; }
+#cameraSize { width: 100px; }
 footer { justify-content: space-between; border-top: 1px solid var(--t-hair); color: var(--t-muted); font-size: var(--t-text-xs); }
 #status { overflow-wrap: anywhere; max-height: 54px; overflow: auto; user-select: text; }
 #status.error { color: var(--t-text); font-weight: 600; }
 @media (max-width: 930px) {
   #position { font-size: 0; }
   #corner { font-size: 12px; }
-  #size { width: 62px; }
+  #cameraSize { width: 62px; }
+  #editor .t-btn.small { padding-inline: 7px; }
   .row { gap: var(--t-1); }
   #clip { font-size: 11px; }
 }

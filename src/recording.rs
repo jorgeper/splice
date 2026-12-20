@@ -53,6 +53,7 @@ enum Output {
     Project(movie::Capture),
 }
 struct Run {
+    monitor: Option<movie::Monitor>,
     stop: Arc<AtomicBool>,
     started: Instant,
     worker: JoinHandle<Result<Take, String>>,
@@ -105,10 +106,10 @@ fn join(worker: JoinHandle<Result<Take, String>>) -> Result<Take, String> {
         .map_err(|_| "The recording stopped unexpectedly.".to_string())?
 }
 
-fn controls(app: &AppHandle) -> Result<WebviewWindow, String> {
+fn controls(app: &AppHandle, monitor: bool) -> Result<WebviewWindow, String> {
     let window = WebviewWindowBuilder::new(app, CONTROLS, WebviewUrl::App("recorder.html".into()))
         .title("Splice — Recording")
-        .inner_size(220., 48.)
+        .inner_size(224., if monitor { 174. } else { 48. })
         .resizable(false)
         .decorations(false)
         .shadow(true)
@@ -139,6 +140,36 @@ fn controls(app: &AppHandle) -> Result<WebviewWindow, String> {
         }
     });
     Ok(window)
+}
+
+#[tauri::command]
+pub fn move_recorder(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != CONTROLS {
+        return Err("Move the recording bar from its timer or webcam.".into());
+    }
+    window.start_dragging().map_err(error)
+}
+
+#[tauri::command]
+pub fn recorder_frame(window: WebviewWindow) -> Result<Response, String> {
+    if window.label() != CONTROLS {
+        return Err("Webcam monitor is only available on the recording bar.".into());
+    }
+    let state = state(window.app_handle());
+    let pixels = match &*state {
+        Recording::Active(run) => run.monitor.as_ref().map(movie::Monitor::take).transpose()?,
+        _ => None,
+    };
+    Ok(Response::new(pixels.unwrap_or_default()))
+}
+
+fn dismiss_guide(window: &WebviewWindow) {
+    if let Err(e) = window
+        .hide()
+        .and_then(|_| window.set_ignore_cursor_events(false))
+    {
+        eprintln!("Could not dismiss the recording guide: {e}");
+    }
 }
 /// Where the controls go: centred under the selected area, above it when there
 /// is no room below, and inside its bottom edge when there is no room for
@@ -210,6 +241,7 @@ pub async fn recording_start(
     region: Region,
     pointer: bool,
     movie: Option<movie::Options>,
+    shade: bool,
 ) -> Result<(), String> {
     if window.label() != "capture" {
         return Err("Recording must start from a screen selection.".into());
@@ -232,7 +264,7 @@ pub async fn recording_start(
             let focus = shot.focus;
             (
                 focus,
-                launch(&app, &window, shot, region, pointer, movie).await,
+                launch(&app, &window, shot, region, pointer, movie, shade).await,
             )
         }
         Ok(None) => (None, Err("Capture expired".to_string())),
@@ -245,11 +277,11 @@ pub async fn recording_start(
             Ok(())
         }
         Err(problem) => {
-            *state(&app) = Recording::Idle;
             if let Some(controls) = app.get_webview_window(CONTROLS) {
                 let _ = controls.destroy();
             }
-            let _ = window.hide();
+            dismiss_guide(&window);
+            *state(&app) = Recording::Idle;
             if let Some(focus) = focus {
                 platform::restore(focus);
             }
@@ -264,6 +296,7 @@ async fn launch(
     region: Region,
     show_pointer: bool,
     movie: Option<movie::Options>,
+    shade: bool,
 ) -> Result<Run, String> {
     crop(&shot.image, region)?;
     let source = Source {
@@ -271,12 +304,14 @@ async fn launch(
         dimensions: shot.image.dimensions(),
         origin: (shot.bounds.x, shot.bounds.y),
     };
-    window.hide().map_err(error)?;
-    let controls = controls(app)?;
-    place_controls(&controls, shot.bounds, source.dimensions, region)?;
-    controls.show().map_err(error)?;
-    if let Some(focus) = shot.focus {
-        platform::restore(focus);
+    if shade
+        && (region.width, region.height) != source.dimensions
+        && movie.as_ref().is_none_or(|m| m.window.is_none())
+    {
+        platform::exclude_recording(window)?;
+        window.set_ignore_cursor_events(true).map_err(error)?;
+    } else {
+        window.hide().map_err(error)?;
     }
     let output = if let Some(options) = movie {
         Output::Project(movie::Capture::new(settings::folder(app), options)?)
@@ -285,6 +320,15 @@ async fn launch(
         std::fs::create_dir_all(&folder).map_err(error)?;
         Output::Gif(NamedTempFile::new_in(folder).map_err(error)?)
     };
+    let controls = controls(
+        app,
+        matches!(&output, Output::Project(c) if c.monitor.is_some()),
+    )?;
+    place_controls(&controls, shot.bounds, source.dimensions, region)?;
+    controls.show().map_err(error)?;
+    if let Some(focus) = shot.focus {
+        platform::restore(focus);
+    }
     let (monitor, focus) = (shot.monitor_id, shot.focus);
     drop(shot);
     tauri::async_runtime::spawn_blocking(move || {
@@ -307,15 +351,18 @@ pub fn stop(app: &AppHandle) {
         run
     };
     run.stop.store(true, Ordering::Release);
+    if let Some(window) = app.get_webview_window("capture") {
+        dismiss_guide(&window);
+    }
     let app = app.clone();
     thread::spawn(move || {
         let Run { worker, focus, .. } = run;
         let result = join(worker);
-        *state(&app) = Recording::Idle;
         super::set_record_item(&app, false);
         if let Some(controls) = app.get_webview_window(CONTROLS) {
             let _ = controls.destroy();
         }
+        *state(&app) = Recording::Idle;
         if let Err(problem) = result.and_then(|take| match take {
             Take::Gif(clip) => open(&app, clip, focus),
             Take::Project(path) => super::project::open(&app, path),
@@ -330,10 +377,11 @@ pub fn stop(app: &AppHandle) {
 pub struct Status {
     phase: &'static str,
     elapsed_ms: u64,
+    monitor: bool,
 }
 #[tauri::command]
 pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
-    let (status, failed) = {
+    let (status, failed, monitor) = {
         let state = state(&app);
         let status = match &*state {
             Recording::Idle => ("idle", 0),
@@ -342,13 +390,18 @@ pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
             Recording::Finishing => ("finishing", 0),
         };
         let failed = matches!(&*state, Recording::Active(run) if run.worker.is_finished());
-        (status, failed)
+        (
+            status,
+            failed,
+            matches!(&*state, Recording::Active(run) if run.monitor.is_some()),
+        )
     };
     // The recorder gave up by itself, say because the display went away.
     if failed {
         stop(&app);
     }
     Ok(Status {
+        monitor,
         phase: status.0,
         elapsed_ms: status.1,
     })
@@ -469,6 +522,10 @@ fn begin(
     let (ready_sender, ready) = mpsc::sync_channel::<Result<Instant, String>>(1);
     // Where the recorder cannot draw the pointer, Splice draws it on each frame.
     let draw_pointer = show_pointer && !platform::RECORDER_DRAWS_POINTER;
+    let monitor = match &output {
+        Output::Project(capture) => capture.monitor.clone(),
+        Output::Gif(_) => None,
+    };
     let worker = thread::spawn(move || {
         if let Output::Project(capture) = &output
             && let Some(id) = capture.options.window
@@ -603,6 +660,7 @@ fn begin(
         }
     };
     Ok(Run {
+        monitor,
         stop,
         started,
         worker,

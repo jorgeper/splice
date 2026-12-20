@@ -55,7 +55,7 @@ body {
 #layerActions { border-inline-start: 1px solid var(--t-hair); padding-inline-start: var(--t-1); }
 #layerActions .tool-icon { width: 16px; height: 16px; }
 #stage { position: relative; min-height: 0; display: grid; place-items: center; grid-template: minmax(0,1fr) / minmax(0,1fr); overflow: hidden; padding: var(--t-4); background: var(--t-desk); }
-canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
+#stage canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
 footer { justify-content: space-between; gap: var(--t-2); padding: var(--t-1) var(--t-3); border-top: 1px solid var(--t-hair); color: var(--t-muted); font-size: var(--t-text-xs); }
 output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #caption { margin-top: var(--t-2); resize: vertical; }
@@ -70,7 +70,7 @@ output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 }
 
-canvas.selecting { cursor: default; }
+#stage canvas.selecting { cursor: default; }
 
 #options .smooth-option { font-size: var(--t-text-xs); cursor: pointer; }
 #smooth {

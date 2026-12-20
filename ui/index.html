@@ -15,6 +15,7 @@
     <div class="device"><label for="camera">Webcam</label><select class="t-select" id="camera"></select>
       <button class="t-btn small" id="test-camera" aria-label="Test webcam" disabled>Test</button>
     </div>
+    <label class="choice" hidden><input type="checkbox" id="monitor-camera" checked> Show webcam beside Stop while recording</label>
     <div id="check" hidden>
       <canvas id="preview" width="320" height="180" aria-label="Live webcam preview" hidden></canvas>
       <meter id="level" min="0" max="100" value="0" aria-label="Microphone level" hidden></meter>
@@ -22,6 +23,7 @@
     </div>
     <small id="storage">Drag to choose a region. Original tracks are saved in your screenshot folder.</small>
   </div>
+  <label class="choice" hidden><input type="checkbox" id="guide" checked> Outline region and dim the rest while recording</label>
   <div class="record-actions">
   <select class="t-select" id="format" aria-label="Recording format"><option value="gif">GIF</option><option value="project">Video project</option></select>
   <output id="recording-size" title="Drag again to choose another area"></output>

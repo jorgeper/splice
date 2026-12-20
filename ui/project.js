@@ -1,6 +1,7 @@
-import { length, locate, slice, remove, cutAnnotations, cameraBox, dragCamera, fullCrop } from "./timeline.js";
+import { length, locate, slice, remove, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
-import { drawOn, paintMarks, layers } from "./annotations.js";
+import { readMark, saveMark, layers } from "./annotations.js";
+import { attachVideo } from "./editor.js";
 
 const { invoke, convertFileSrc } = window.__TAURI__.core;
 const $ = id => document.getElementById(id);
@@ -9,7 +10,7 @@ const camera = $("camera");
 const audio = $("audio");
 const pip = $("pip");
 const ink = $("ink");
-let tool = "", selected = -1;
+let annotating = false;
 const tracks = [screen];
 const undo = [], redo = [];
 let project, edit, active, drag;
@@ -34,9 +35,12 @@ function clock(at) {
 function layout(view = edit) {
   if (!project) return;
   const stage = document.querySelector("main");
-  const scale = Math.min(stage.clientWidth / project.width, stage.clientHeight / project.height);
+  const crop = view.frameCrop ?? {x:0, y:0, width:project.width, height:project.height};
+  const scale = Math.min(stage.clientWidth / crop.width, stage.clientHeight / crop.height);
   const w = project.width * scale, h = project.height * scale;
-  Object.assign($("picture").style, { width: `${w}px`, height: `${h}px` });
+  $("frameView").classList.toggle("cropped", !!view.frameCrop);
+  Object.assign($("frameView").style, { width: `${crop.width*scale}px`, height: `${crop.height*scale}px` });
+  Object.assign($("picture").style, { width: `${w}px`, height: `${h}px`, left:`${-crop.x*scale}px`, top:`${-crop.y*scale}px` });
   const box = cameraBox(view, w, h);
   Object.assign(pip.style, {
     width: `${box.width}px`, height: `${box.height}px`, left: `${box.x}px`, top: `${box.y}px`
@@ -45,7 +49,7 @@ function layout(view = edit) {
     width: `${box.full}px`, height: `${box.full * 9 / 16}px`,
     left: `${-box.full * view.crop.left / 100}px`, top: `${-box.full * 9 / 16 * view.crop.top / 100}px`
   });
-  $("size").value = view.size;
+  $("cameraSize").value = view.size;
 }
 new ResizeObserver(() => layout()).observe(document.querySelector("main"));
 new ResizeObserver(() => { if (edit) paintStrips(edit.clips); }).observe($("lanes"));
@@ -53,8 +57,8 @@ new ResizeObserver(() => { if (edit) paintStrips(edit.clips); }).observe($("lane
 function showClipMenu(event, media) {
   const actions = [
     ["Split here", split, $("split").disabled],
-    ["Mark in", () => mark(true)],
-    ["Mark out", () => mark(false)],
+    ["Set start", () => mark(true)],
+    ["Set end", () => mark(false)],
     ["Keep range", () => cut(true), $("keep").disabled],
     [$("delete").textContent, () => cut(false), $("delete").disabled]
   ];
@@ -66,7 +70,8 @@ function showClipMenu(event, media) {
 
 function timeline() {
   const total = duration();
-  ink.hidden = !edit.annotations.length && !tool;
+  ink.hidden = !edit.annotations.length && !annotating;
+  $("resetFrame").hidden = !edit.frameCrop;
   $("seek").max = total;
   $("lanes").replaceChildren();
   for (const media of tracks) {
@@ -99,7 +104,7 @@ function timeline() {
   }
   paintStrips(edit.clips);
   noteTrack();
-  $("size").value = edit.size;
+  editor.setLayers(edit.annotations);
   const corner = `${edit.x},${edit.y}`;
   $("corner").value = Array.from($("corner").options).some(o => o.value === corner) ? corner : "custom";
   $("undo").disabled = !undo.length;
@@ -113,12 +118,13 @@ function markers() {
   $("selection").hidden = !marked();
   $("selection").style.left = `${100 * from / total}%`;
   $("selection").style.width = `${100 * (to - from) / total}%`;
-  let hint = "Space: play · I / O: mark · S: split";
+  let hint = "Space: play · I / O: start / end · S: split";
   if (!$("handles").hidden) hint = $("handles").classList.contains("cropping")
     ? "Drag the gold handles to crop" : "Drag to move · Drag corners to resize";
-  if (tool) hint = selected >= 0 ? "Drag to move · I / O: retime · Del: remove" : "Draw for 3 seconds · I / O: set range";
-  $("marks").textContent = marked() ? `In ${clock(from)} · Out ${clock(to)}` : hint;
+  if (annotating) hint = editor.selected ? "V: move · Drag handles to resize · Del: remove" : "Draw for 3 seconds · I / O: set range";
+  $("marks").textContent = marked() ? `Start ${clock(from)} · End ${clock(to)}` : hint;
   $("delete").textContent = marked() ? "Delete range" : "Delete clip";
+  $("delete").title = marked() ? "Remove the highlighted section from all tracks" : "Remove this clip from all tracks";
   $("delete").disabled = marked() ? to - from === total : edit.clips.length === 1;
   $("clear").disabled = !marked();
   $("keep").disabled = !marked() || to - from === total;
@@ -145,7 +151,7 @@ function update() {
   $("seek").value = frame;
   $("head").style.left = `${100 * frame / duration()}%`;
   $("split").disabled = frame <= active.offset || frame >= active.end;
-  if (!ink.hidden) paintMarks(ink, edit.annotations, Math.min(duration() - 1, frame), edit.annotations[selected]);
+  editor.paint(Math.min(duration() - 1, frame));
 }
 function seek(at) {
   frame = Math.min(Math.max(0, at), duration());
@@ -194,7 +200,7 @@ function tick() {
 function toggle() {
   if (playing) return pause();
   selectCamera(false);
-  chooseTool("");
+  annotate(false);
   if (frame >= duration()) seek(0);
   playing = true;
   $("play").textContent = "Pause";
@@ -208,7 +214,7 @@ function toggle() {
 
 // Serialize atomic saves so an older edit can't finish after a newer one.
 function save() {
-  const snapshot = structuredClone(edit);
+  const snapshot = { ...edit, annotations:edit.annotations.map(saveMark) };
   const id = ++revision;
   status("Saving…");
   const pending = saving.then(() => invoke("project_save", { edit: snapshot }));
@@ -219,7 +225,6 @@ function save() {
 }
 function apply(next, at) {
   pause();
-  chooseTool("");
   edit = next;
   timeline();
   clearMarks();
@@ -237,6 +242,7 @@ function change(next, at = frame) {
 }
 function history(from, to) {
   if (!from.length || exporting) return;
+  annotate(false);
   to.push({ edit, frame });
   const previous = from.pop();
   apply(previous.edit, previous.frame);
@@ -247,6 +253,7 @@ function split() {
 }
 function cut(keep) {
   if ($(keep ? "keep" : "delete").disabled) return;
+  annotate(false);
   const [from, to] = marked() ? range() : [active.offset, active.end];
   const clips = (keep ? slice : remove)(edit.clips, from, to);
   const annotations = cutAnnotations(edit.annotations, from, to, keep);
@@ -264,8 +271,8 @@ function noteTrack() {
   lane.replaceChildren();
   // Stack only marks that overlap, so a sequence of callouts takes one row.
   const rows = [];
-  const items = edit.annotations.map((mark, i) => ({ mark, i })).sort((a, b) => a.mark.start - b.mark.start);
-  for (const { mark, i } of items) {
+  const names = { box: "Rectangle", arrow: "Arrow", pen: "Pen", highlight: "Highlight", redact: "Redaction" };
+  for (const mark of [...edit.annotations].sort((a, b) => a.start - b.start)) {
     let row = rows.find(row => row.end <= mark.start);
     if (!row) {
       row = { element: document.createElement("div") };
@@ -275,123 +282,121 @@ function noteTrack() {
     }
     row.end = mark.end;
     const button = document.createElement("button");
-    button.style.left = `${100 * mark.start / duration()}%`;
-    button.style.width = `${100 * (mark.end - mark.start) / duration()}%`;
-    button.style.borderLeft = `4px solid ${mark.color}`;
-    button.textContent = mark.text || { box: "Rectangle", arrow: "Arrow", pen: "Pen" }[mark.tool];
-    button.title = `${button.textContent} · ${clock(mark.start)} – ${clock(mark.end)}`;
-    button.dataset.index = i;
+    button.style.borderLeft = `4px solid ${mark.type === "redact" ? "#000" : mark.color}`;
+    button.textContent = mark.value || names[mark.type] || `Number ${mark.number}`;
+    button.dataset.id = mark.id;
+    for (const edge of ["start", "end"]) {
+      const grip = document.createElement("span");
+      grip.className = `edge ${edge}`;
+      grip.dataset.edge = edge;
+      button.append(grip);
+    }
+    function position(current) {
+      button.style.left = `${100 * current.start / duration()}%`;
+      button.style.width = `${100 * (current.end - current.start) / duration()}%`;
+      button.title = `${button.textContent} · ${clock(current.start)} – ${clock(current.end)} · Drag to move, drag edges to trim`;
+    }
+    position(mark);
+    button.onpointerdown = event => {
+      if (event.button !== 0 || drag) return;
+      pause();
+      drag = { x:event.clientX, edge:event.target.dataset.edge, width:row.element.clientWidth };
+      button.setPointerCapture(event.pointerId);
+    };
+    button.onpointermove = event => {
+      if (!button.hasPointerCapture(event.pointerId) || !drag) return;
+      const delta = Math.round((event.clientX - drag.x) * duration() / drag.width);
+      drag.next = dragTiming(mark, drag.edge, delta, duration());
+      position(drag.next);
+      $("marks").textContent = `Start ${clock(drag.next.start)} · End ${clock(drag.next.end)}`;
+    };
+    button.onpointerup = () => {
+      const next = drag?.next;
+      drag = null;
+      if (!next || (next.start === mark.start && next.end === mark.end)) return;
+      change({ ...edit, annotations:edit.annotations.map(m => m === mark ? next : m) }, next.start);
+      annotate(true, mark.id);
+    };
+    button.onlostpointercapture = () => { drag = null; position(mark); markers(); };
     button.onclick = () => {
       pause();
       seek(mark.start);
-      chooseTool("move", i);
+      annotate(true, mark.id);
     };
     button.oncontextmenu = event => {
       button.click();
       const actions = [
         ["Use marked range", () => $("retime").click(), !marked()],
-        ["Delete annotation", () => $("erase").click()]
+        ["Delete annotation", () => $("remove").click()]
       ];
-      if (mark.tool === "text") actions.unshift(["Edit text", () => $("rewrite").click()]);
+      if (mark.type === "text") actions.unshift(["Edit text", () => $("editText").click()]);
       clipMenu(event, actions);
     };
     row.element.append(button);
   }
 }
 
-function chooseTool(next, index = -1) {
-  tool = next;
-  selected = index;
-  const mark = edit.annotations[index];
-  $("tools").hidden = !tool;
-  ink.hidden = !edit.annotations.length && !tool;
-  $("annotate").setAttribute("aria-expanded", String(!!tool));
-  ink.classList.toggle("drawing", !!tool);
-  ink.classList.toggle("moving", !!mark);
-  $("erase").hidden = $("retime").hidden = !mark;
-  $("rewrite").hidden = mark?.tool !== "text";
-  for (const button of document.querySelectorAll("[data-tool]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
-  }
-  for (const button of $("notes").querySelectorAll("button")) {
-    const isSelected = Number(button.dataset.index) === index;
-    button.setAttribute("aria-pressed", String(isSelected));
-    if (isSelected) button.scrollIntoView({ block: "nearest" });
-  }
-  if (tool) {
+function annotate(on, id = null) {
+  annotating = on;
+  $("tools").hidden = !on;
+  ink.hidden = !edit.annotations.length && !on;
+  $("annotate").setAttribute("aria-expanded", String(on));
+  ink.classList.toggle("drawing", on);
+  if (on) {
     pause();
     selectCamera(false);
   }
-  if (mark) {
-    $("color").value = mark.color;
-    $("weight").value = Math.round(mark.size / weightScale());
-    $("fade").checked = mark.fade;
+  editor.select(id);
+}
+
+const editor = attachVideo({
+  error: failed,
+  timing(tool) {
+    const at = Math.min(frame, duration() - 1);
+    const [start, end] = marked() ? range() : [at, Math.min(duration(), at + 3 * project.fps)];
+    return { start, end, fade: tool !== "redact" && $("fade").checked };
+  },
+  commit(annotations, id) {
+    const mark = annotations.find(m => m.id === id);
+    const at = mark && (frame < mark.start || frame >= mark.end) ? mark.start : frame;
+    change({ ...edit, annotations }, at);
+  },
+  crop({x,y,w,h}) {
+    // Round outward to an even pixel grid for H.264 and VP9.
+    const left = x - x%2, top = y - y%2;
+    const frameCrop = { x:left, y:top, width:Math.ceil((x+w)/2)*2-left, height:Math.ceil((y+h)/2)*2-top };
+    change({ ...edit, frameCrop });
+    annotate(true);
+  },
+  inspect(mark, tool) {
+    $("retime").hidden = !mark;
+    $("fade").parentElement.hidden = ["redact","crop"].includes(mark?.type ?? tool);
+    if (mark && mark.type !== "redact") $("fade").checked = mark.fade;
+    for (const button of $("notes").querySelectorAll("button")) {
+      const selected = Number(button.dataset.id) === mark?.id;
+      button.setAttribute("aria-pressed", String(selected));
+      if (selected) button.scrollIntoView({block:"nearest"});
+    }
+    if (edit) markers();
   }
-  markers();
-  update();
-}
-const weightScale = () => Math.min(16, Math.max(1, project.width / 1000));
-function storeMark(mark) {
-  const annotations = [...edit.annotations];
-  const i = selected < 0 ? annotations.length : selected;
-  annotations[i] = mark;
-  const at = frame < mark.start || frame >= mark.end ? mark.start : frame;
-  change({ ...edit, annotations }, at);
-  chooseTool("move", i);
-}
-function caption(mark) {
-  const dialog = $("entry");
-  $("caption").value = mark.text;
-  dialog.returnValue = "";
-  dialog.onclose = () => {
-    const text = $("caption").value.trim();
-    if (dialog.returnValue === "ok" && text) storeMark({ ...mark, text });
-  };
-  dialog.showModal();
-  $("caption").focus();
-}
-function appearance() {
-  return { color: $("color").value, size: Math.round(Number($("weight").value) * weightScale()), fade: $("fade").checked };
-}
-$("cancelText").onclick = () => $("entry").close();
-$("annotate").onclick = () => chooseTool(tool ? "" : "arrow");
-$("done").onclick = () => chooseTool("");
-for (const button of document.querySelectorAll("[data-tool]")) button.onclick = () => chooseTool(button.dataset.tool);
-for (const id of ["color", "weight", "fade"]) $(id).onchange = () => {
-  if (selected >= 0) storeMark({ ...edit.annotations[selected], ...appearance() });
+});
+$("annotate").onclick = () => annotate(!annotating);
+$("done").onclick = () => annotate(false);
+$("resetFrame").onclick = () => change({ ...edit, frameCrop:null });
+$("fade").onchange = () => {
+  if (editor.selected) editor.replace({ ...editor.selected, fade:$("fade").checked });
 };
 $("retime").onclick = () => {
   const [start, end] = range();
-  storeMark({ ...edit.annotations[selected], start, end });
+  editor.replace({ ...editor.selected, start, end });
 };
-$("rewrite").onclick = () => caption(edit.annotations[selected]);
-$("erase").onclick = () => change({ ...edit, annotations: edit.annotations.filter((_, i) => i !== selected) });
-
-drawOn(ink, origin => {
-  if (!tool || exporting) return;
-  if (selected >= 0) return { ...edit.annotations[selected], moving: true };
-  if (edit.annotations.length >= 32) return failed("A video can have up to 32 annotations.");
-  const at = Math.min(frame, duration() - 1);
-  const [start, end] = marked() ? range() : [at, Math.min(duration(), at + 3 * project.fps)];
-  const mark = { tool, points: [origin], text: "", start, end, ...appearance() };
-  if (tool === "text") return caption(mark);
-  return mark;
-}, (mark, draft) => {
-  if (!mark) return update();
-  if (draft) {
-    const others = edit.annotations.filter((_, i) => i !== selected);
-    paintMarks(ink, [...others, mark], Math.max(mark.start, Math.min(mark.end - 1, frame)), mark);
-  } else {
-    delete mark.moving;
-    storeMark(mark);
-  }
-});
 
 async function publish() {
   if (exporting) return;
   pause();
+  annotate(false);
   exporting = true;
-  document.querySelector("header").inert = $("editor").inert = $("picture").inert = true;
+  document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = true;
   try {
     await save();
     status("Exporting…");
@@ -401,7 +406,7 @@ async function publish() {
   } catch (e) {
     failed(e);
   } finally {
-    document.querySelector("header").inert = $("editor").inert = $("picture").inert = exporting = false;
+    document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = exporting = false;
   }
 }
 
@@ -444,8 +449,8 @@ $("corner").onchange = event => {
   const [x, y] = event.target.value.split(",").map(Number);
   change({ ...edit, x, y });
 };
-$("size").oninput = event => layout({ ...edit, size: Number(event.target.value) });
-$("size").onchange = event => change({ ...edit, size: Number(event.target.value) });
+$("cameraSize").oninput = event => layout({ ...edit, size: Number(event.target.value) });
+$("cameraSize").onchange = event => change({ ...edit, size: Number(event.target.value) });
 $("mute").onchange = event => clipOption("muted", event.target.checked);
 $("hide").onchange = event => clipOption("hidden", event.target.checked);
 $("seek").oninput = event => { pause(); seek(Number(event.target.value)); };
@@ -469,7 +474,7 @@ $("folder").onclick = () => invoke("project_reveal").catch(failed);
 $("save").onclick = () => save();
 $("export").onclick = publish;
 document.addEventListener("keydown", event => {
-  if (!active || exporting || drag || event.altKey || event.target.closest("select, dialog, #clipMenu")) return;
+  if (event.defaultPrevented || !active || exporting || drag || editor.drawing || event.altKey || event.target.closest("select, dialog, #clipMenu, #options")) return;
   const key = event.key.toLowerCase();
   if (event.ctrlKey || event.metaKey) {
     if (key === "s") save();
@@ -479,9 +484,9 @@ document.addEventListener("keydown", event => {
   } else if (key === " " && event.target.type !== "checkbox") toggle();
   else if (key === "i" || key === "o") mark(key === "i");
   else if (key === "s") split();
-  else if (key === "delete" || key === "backspace") selected >= 0 ? $("erase").click() : cut(false);
-  else if (key === "escape") { chooseTool(""); selectCamera(false); clearMarks(); }
-  else if (["arrowleft", "arrowright"].includes(key) && !["size","weight"].includes(event.target.id)) {
+  else if (key === "delete" || key === "backspace") editor.selected ? $("remove").click() : cut(false);
+  else if (key === "escape") { annotate(false); selectCamera(false); clearMarks(); }
+  else if (["arrowleft", "arrowright"].includes(key) && event.target.id !== "cameraSize") {
     pause();
     seek(frame + (key === "arrowleft" ? -1 : 1));
   } else return;
@@ -491,7 +496,7 @@ document.addEventListener("keydown", event => {
 async function open() {
   document.body.inert = true;
   project = await invoke("project_info");
-  edit = project.edit;
+  edit = { ...project.edit, annotations:project.edit.annotations.map(readMark) };
   ink.width = project.width;
   ink.height = project.height;
   $("mic").hidden = !project.audio;

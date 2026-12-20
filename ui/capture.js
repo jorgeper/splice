@@ -11,6 +11,8 @@ const inputs = document.querySelector("#inputs");
 const source = document.querySelector("#source");
 const audio = document.querySelector("#audio");
 const camera = document.querySelector("#camera");
+const monitorCamera = document.querySelector("#monitor-camera");
+const guide = document.querySelector("#guide");
 const check = document.querySelector("#check");
 const preview = document.querySelector("#preview");
 const level = document.querySelector("#level");
@@ -52,7 +54,7 @@ function clear() {
   frameUrl = undefined;
   anchor = undefined;
   chosen = undefined;
-  box.hidden = true;
+  box.hidden = !document.body.classList.contains("guiding");
   hint.hidden = true;
   toolbar.hidden = true;
   phase = "idle";
@@ -74,6 +76,8 @@ async function finish(region = null) {
 window.startCapture = async (captureMode = "screenshot") => {
   if (phase !== "idle") return;
   phase = "loading";
+  document.body.classList.remove("guiding");
+  box.hidden = true;
   mode = captureMode === "movie" ? "recording" : captureMode;
   format.value = "gif";
   inputs.hidden = true;
@@ -104,6 +108,8 @@ window.startCapture = async (captureMode = "screenshot") => {
 
 // Beside the selection: centred below it, above it when there is no room, or inside its bottom edge.
 function placeToolbar() {
+  guide.parentElement.hidden = !chosen || box.hidden || (chosen.width === image.naturalWidth && chosen.height === image.naturalHeight);
+  monitorCamera.parentElement.hidden = !camera.value;
   const area = box.getBoundingClientRect();
   toolbar.hidden = false;
   const width = toolbar.offsetWidth;
@@ -271,10 +277,20 @@ async function startRecording() {
     const movie = inputs.hidden ? null : {
       window: source.value && source.value !== "region" ? Number(source.value) : null,
       audio: audio.value || null,
-      camera: camera.value || null
+      camera: camera.value || null,
+      monitor: !!camera.value && monitorCamera.checked
     };
-    await invoke("recording_start", { region: chosen, pointer: pointerShown(), movie });
+    const shade = !guide.parentElement.hidden && guide.checked;
+    if (shade) {
+      document.body.classList.add("guiding");
+      Object.assign(box.style, {
+        left: `${100 * chosen.x / image.naturalWidth}%`, top: `${100 * chosen.y / image.naturalHeight}%`,
+        width: `${100 * chosen.width / image.naturalWidth}%`, height: `${100 * chosen.height / image.naturalHeight}%`
+      });
+    }
+    await invoke("recording_start", { region: chosen, pointer: pointerShown(), movie, shade });
   } catch (reason) {
+    document.body.classList.remove("guiding");
     await invoke("report_capture", { message: String(reason) });
   } finally {
     clear();

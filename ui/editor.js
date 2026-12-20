@@ -2,6 +2,8 @@ const { invoke } = window.__TAURI__.core;
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
+const isVideo = canvas.id === "ink";
+let video, frame = 0;
 const base = new Image();
 const options = $("#options");
 let layers = [];
@@ -240,7 +242,7 @@ function graphite(mark) {
   return pattern;
 }
 
-function draw(mark) {
+export function draw(mark, ctx = canvas.getContext("2d")) {
   const { a, b, color, size } = mark;
   const r = bounds(a,b);
   ctx.save();
@@ -282,7 +284,7 @@ function draw(mark) {
       ctx.fillStyle = "#000";
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "highlight":
-      ctx.globalAlpha = .35;
+      ctx.globalAlpha *= .35;
       ctx.fillRect(r.x,r.y,r.w,r.h); break;
     case "pen":
       if (mark.points.length) {
@@ -314,7 +316,52 @@ function draw(mark) {
   ctx.restore();
 }
 
+function visible(mark) {
+  return !isVideo || (mark.start <= frame && frame < mark.end);
+}
+
+// Video supplies the backdrop, clock and undo stack. Both editors use the
+// same tools, hit tests, selection handles and canvas drawing paths.
+export function attachVideo(callbacks) {
+  video = callbacks;
+  return {
+    setLayers(next) {
+      layers = next;
+      for (const m of next) nextId = Math.max(nextId, m.id + 1);
+      if (!selectedMark()) selectedId = null;
+      viewport = { x: 0, y: 0, w: canvas.width, h: canvas.height };
+      syncInspector();
+    },
+    paint(at) { frame = at; render(); },
+    select(id = null) {
+      selectedId = id;
+      activateTool(id === null ? "arrow" : "select");
+      syncInspector();
+      showOptions(id !== null);
+      render();
+    },
+    get selected() { return selectedMark(); },
+    get drawing() { return !!(draft || dragEdit); },
+    replace
+  };
+}
+
 function render() {
+  if (isVideo) {
+    if (canvas.hidden || !viewport) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const mark of layers) {
+      if (!visible(mark)) continue;
+      const fade = mark.fade && mark.id !== selectedId ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
+      ctx.globalAlpha = fade ? Math.min(1, (frame - mark.start) / fade, (mark.end - frame) / fade) : 1;
+      draw(preview(mark));
+    }
+    ctx.globalAlpha = 1;
+    if (draft) draw(draft);
+    const selected = selectedMark();
+    if (selected && visible(selected) && !draft) drawSelection(preview(selected));
+    return;
+  }
   if (!base.naturalWidth) return;
   const crop = layers.findLast(mark => mark.type === "crop");
   viewport = crop ? bounds(crop.a,crop.b) : {x:0,y:0,w:base.naturalWidth,h:base.naturalHeight};
@@ -323,7 +370,7 @@ function render() {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save(); ctx.translate(-viewport.x,-viewport.y);
   ctx.drawImage(base,0,0);
-  for (const mark of layers) if (mark.type !== "crop") draw(dragEdit?.original.id === mark.id ? dragEdit.preview : widthPreview?.id === mark.id ? widthPreview : mark);
+  for (const mark of layers) if (mark.type !== "crop") draw(preview(mark));
   if (draft) draw(draft);
   const selected = selectedMark();
   if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? widthPreview ?? selected);
@@ -331,6 +378,9 @@ function render() {
   $("#dimensions").textContent = viewport.w+" × "+viewport.h+" px";
   $("#undo").disabled = busy || !past.length;
   $("#redo").disabled = busy || !future.length;
+}
+function preview(mark) {
+  return dragEdit?.original.id === mark.id ? dragEdit.preview : widthPreview?.id === mark.id ? widthPreview : mark;
 }
 
 function scheduleRender() {
@@ -343,6 +393,7 @@ function selectedMark() {
   return layers.find(mark => mark.id === selectedId);
 }
 function commit(next) {
+  if (isVideo) return video.commit(next, selectedId);
   past.push(layers);
   layers = next;
   future.length = 0;
@@ -350,6 +401,7 @@ function commit(next) {
   render();
 }
 function add(mark) {
+  if (isVideo && mark.type === "crop") return video.crop(bounds(mark.a, mark.b));
   selectedId = mark.type === "crop" ? null : mark.id;
   commit([...layers, mark]);
   showOptions(selectedId !== null);
@@ -413,7 +465,7 @@ function nearPolygon(p,outline,tolerance) {
   return inside;
 }
 
-function extent(mark) {
+export function extent(mark) {
   const {a,b,size} = mark;
   if (mark.type === "step") {
     const r = size*3.5;
@@ -476,14 +528,14 @@ function pixelScale() {
 }
 function pickMark(p,cycle) {
   const tolerance=5*pixelScale();
-  const hits=layers.filter(mark=>hitTest(mark,p,tolerance)).reverse();
+  const hits=layers.filter(mark=>visible(mark) && hitTest(mark,p,tolerance)).reverse();
   if (!hits.length) return null;
   if (!cycle) return hits[0];
   return hits[(hits.findIndex(mark=>mark.id===selectedId)+1)%hits.length];
 }
 function handles(mark) {
   if (mark.type === "arrow") return {a:mark.a,b:mark.b};
-  if (!["box","highlight","redact"].includes(mark.type)) return {};
+  if (!["box","highlight","redact","text","step","pen"].includes(mark.type)) return {};
   const {x,y,w,h}=extent(mark);
   return {nw:{x,y},ne:{x:x+w,y},se:{x:x+w,y:y+h},sw:{x,y:y+h}};
 }
@@ -508,13 +560,42 @@ function drawSelection(mark) {
   ctx.restore();
 }
 function transformMark({original,origin,handle},p) {
-  const dx=p.x-origin.x, dy=p.y-origin.y;
+  let dx=p.x-origin.x, dy=p.y-origin.y;
+  if (isVideo) {
+    const points = handle ? [handles(original)[handle]] : [original.a, original.b, ...(original.points ?? [])];
+    for (const point of points) {
+      dx = Math.max(-point.x, Math.min(canvas.width-point.x, dx));
+      dy = Math.max(-point.y, Math.min(canvas.height-point.y, dy));
+    }
+  }
   const shift=pt=>({x:pt.x+dx,y:pt.y+dy});
   if (handle === "a" || handle === "b") return {...original,[handle]:shift(original[handle])};
   if (handle) {
     const corners=handles(original);
     const opposite={nw:"se",ne:"sw",se:"nw",sw:"ne"};
-    return {...original,a:corners[opposite[handle]],b:shift(corners[handle])};
+    const fixed = corners[opposite[handle]], target = shift(corners[handle]);
+    if (original.type === "text" || original.type === "step") {
+      const {w,h} = extent(original);
+      const factor = (Math.abs(target.x-fixed.x)*w + Math.abs(target.y-fixed.y)*h) / (w*w+h*h);
+      const size = Math.max(1, Math.min(256, Math.round(original.size * factor)));
+      const scale = size / original.size;
+      const a = { x: Math.round(fixed.x+(original.a.x-fixed.x)*scale),
+        y: Math.round(fixed.y+(original.a.y-fixed.y)*scale) };
+      if (isVideo && (a.x < 0 || a.x > canvas.width || a.y < 0 || a.y > canvas.height)) return original;
+      return {...original, a, b:a, size, weight:Math.max(1,Math.min(16,Math.round(original.weight*scale)))};
+    }
+    if (original.type === "pen") {
+      const start = corners[handle];
+      const stretch = (v,axis) => {
+        const span = start[axis] - fixed[axis];
+        return span ? Math.round(fixed[axis]+(v-fixed[axis])*(target[axis]-fixed[axis])/span) : v;
+      };
+      const resize = pt => ({x:stretch(pt.x,"x"),y:stretch(pt.y,"y")});
+      const points = original.points.map(resize);
+      const a = resize(original.a);
+      return {...original,a,b:points.at(-1) ?? a,points};
+    }
+    return {...original,a:fixed,b:target};
   }
   const moved = {...original,a:shift(original.a),b:shift(original.b)};
   if (original.points) moved.points=original.points.map(shift);
@@ -556,7 +637,8 @@ function syncInspector() {
   const drawable=layers.filter(item=>item.type!=="crop");
   $("#backward").disabled=drawable[0]===mark;
   $("#forward").disabled=drawable.at(-1)===mark;
-  $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
+  if (isVideo) video.inspect(mark, tool);
+  else $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
 }
 function setProperty(key,value) {
   if (busy || dragEdit || draft) return;
@@ -567,8 +649,12 @@ function setProperty(key,value) {
   if (!mark) { syncInspector(); return; }
   if (mark[key]===value) return;
   const edited={...mark,[key]:value};
-  if (key==="weight") edited.size=mark.size*value/mark.weight;
+  if (key==="weight") edited.size=resized(mark,value);
   replace(edited);
+}
+function resized(mark, weight) {
+  const size=mark.size*weight/mark.weight;
+  return isVideo ? Math.min(256, Math.max(1, Math.round(size))) : size;
 }
 $("#color").onchange=event=>setProperty("color",event.target.value);
 $("#size").oninput=event=>{
@@ -576,7 +662,7 @@ $("#size").oninput=event=>{
   $("#weightValue").value=String(weight);
   const mark=selectedMark();
   if (mark) {
-    widthPreview={...mark,weight,size:mark.size*weight/mark.weight};
+    widthPreview={...mark,weight,size:resized(mark,weight)};
     render();
   }
 };
@@ -620,15 +706,17 @@ $("#editText").onclick=()=>{
   openText(selectedMark());
 };
 document.addEventListener("keydown",event=>{
+  if (isVideo && ($("#tools").hidden || event.target.closest("#clipMenu"))) return;
   if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key==="Escape" && (draft || dragEdit)) {
     cancelGesture();
     event.stopImmediatePropagation();
     return;
   }
-  if (event.key==="Escape" && $("#options").hidden) {
+  if (event.key==="Escape" && $("#options").hidden && !isVideo) {
     dragEdit=null; draft=null; selectedId=null; syncInspector(); render();
   } else if (event.key==="Delete" || event.key==="Backspace") {
+    if (isVideo && !selectedMark()) return;
     event.preventDefault(); removeSelected();
   } else if (event.key.toLowerCase()==="v" && !draft && !dragEdit) {
     activateTool("select"); syncInspector(); render();
@@ -637,9 +725,11 @@ document.addEventListener("keydown",event=>{
 
 function markAt(point) {
   // Keep marks legible at fit-to-window zoom, while storing source-pixel coordinates.
-  const scale = canvas.width / canvas.getBoundingClientRect().width;
+  const scale = pixelScale();
   const settings = toolSettings(tool);
-  return {id:nextId++, type:tool, a:point, b:point, ...settings, size:settings.weight*scale};
+  const size = settings.weight*scale;
+  return {id:nextId++, type:tool, a:point, b:point, ...settings,
+    size:isVideo ? Math.min(256,Math.max(1,Math.round(size))) : size, ...video?.timing(tool)};
 }
 
 function activateTool(next) {
@@ -648,7 +738,7 @@ function activateTool(next) {
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === next));
   }
-  $("#status").textContent = instructions[next];
+  if (!isVideo) $("#status").textContent = instructions[next];
 }
 for (const button of document.querySelectorAll("[data-tool]")) {
   button.onclick = () => {
@@ -668,7 +758,7 @@ canvas.onpointerdown = event => {
   pointer = event.pointerId;
   canvas.setPointerCapture(pointer);
   const selected = selectedMark();
-  const handle = !event.altKey && !event.shiftKey && selected && handleAt(selected,point);
+  const handle = !event.altKey && !event.shiftKey && selected && visible(selected) && handleAt(selected,point);
   // A drawing tool draws over existing marks, so touching strokes never grab
   // one another. Only the selected mark's handles and Alt-click still pick.
   const picking = tool === "select" || event.altKey;
@@ -682,9 +772,15 @@ canvas.onpointerdown = event => {
   selectedId = null;
   syncInspector();
   if (tool === "select") { render(); return; }
+  if (isVideo && tool !== "crop" && layers.length >= 32) {
+    video.error("A video can have up to 32 annotations.");
+    render();
+    return;
+  }
   const mark = markAt(point);
   if (tool === "step") {
     mark.number = layers.reduce((max,m) => Math.max(max,m.number ?? 0),0)+1;
+    if (!Number.isSafeInteger(mark.number)) mark.number = 1;
     add(mark); return;
   }
   if (tool === "text") { openText(mark); render(); return; }
@@ -697,7 +793,8 @@ function extend(point) {
     dragEdit.preview = transformMark(dragEdit, point);
   } else {
     if (draft.type === "pen" && (point.x !== draft.b.x || point.y !== draft.b.y)) {
-      draft.points.push(point);
+      if (isVideo && draft.points.length >= 2047) draft.points[2046] = point;
+      else draft.points.push(point);
     }
     draft.b = point;
   }
@@ -721,7 +818,7 @@ canvas.onpointerup = event => {
     const edit = dragEdit;
     dragEdit = null;
     const transformed = transformMark(edit,end);
-    const collapsed = edit.handle && (transformed.a.x === transformed.b.x && transformed.a.y === transformed.b.y ||
+    const collapsed = edit.handle && !["text","step","pen"].includes(transformed.type) && (transformed.a.x === transformed.b.x && transformed.a.y === transformed.b.y ||
       transformed.type !== "arrow" && (transformed.a.x === transformed.b.x || transformed.a.y === transformed.b.y));
     if (!collapsed && (end.x !== edit.origin.x || end.y !== edit.origin.y)) replace(transformed);
     else render();
@@ -768,8 +865,6 @@ $("#entry form").onsubmit = event => {
   textPoint = null;
 };
 $("#cancelText").onclick = () => $("#entry").close();
-$("#undo").onclick = () => changeHistory(false);
-$("#redo").onclick = () => changeHistory(true);
 
 async function exportImage(action) {
   if (busy || draft || dragEdit || !viewport) return;
@@ -788,10 +883,14 @@ async function exportImage(action) {
     render();
   }
 }
-$("#copy").onclick = () => exportImage("copy");
-$("#save").onclick = () => exportImage("save");
+if (!isVideo) {
+  $("#undo").onclick = () => changeHistory(false);
+  $("#redo").onclick = () => changeHistory(true);
+  $("#copy").onclick = () => exportImage("copy");
+  $("#save").onclick = () => exportImage("save");
+}
 document.addEventListener("keydown",event => {
-  if ($("#entry").open || !(event.metaKey || event.ctrlKey)) return;
+  if (isVideo || $("#entry").open || !(event.metaKey || event.ctrlKey)) return;
   switch (event.key.toLowerCase()) {
     case "z": event.preventDefault(); changeHistory(event.shiftKey); break;
     case "y": event.preventDefault(); changeHistory(true); break;
@@ -800,7 +899,7 @@ document.addEventListener("keydown",event => {
   }
 });
 
-(async () => {
+if (!isVideo) (async () => {
   let url;
   try {
     const bytes = await invoke("editor_image");
@@ -826,6 +925,7 @@ function showOptions(open) {
 $("#appearance").onclick=()=>showOptions($("#options").hidden);
 document.addEventListener("keydown",event=>{
   if (event.key==="Escape" && !$("#options").hidden && !$("#entry").open) {
+    event.preventDefault();
     showOptions(false);
     $("#appearance").focus();
   }

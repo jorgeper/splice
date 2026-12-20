@@ -195,7 +195,7 @@ async fn reveal(window: WebviewWindow, session: State<'_, Session>) -> Result<()
         .map_err(error)?
 }
 
-#[derive(Clone, Copy, serde::Deserialize)]
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 struct Region {
     x: u32,
     y: u32,
@@ -373,6 +373,8 @@ fn main() {
             report_capture,
             recording::recording_start,
             recording::recording_status,
+            recording::recorder_frame,
+            recording::move_recorder,
             recording::recording_stop,
             recording::movie::movie_inputs,
             recording::movie::preview::movie_test,

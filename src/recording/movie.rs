@@ -11,6 +11,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError, SyncSender},
     },
@@ -25,6 +26,29 @@ pub struct Options {
     pub(super) window: Option<u32>,
     camera: Option<String>,
     audio: Option<String>,
+    #[serde(default)]
+    monitor: bool,
+}
+
+// The encoder never waits for the UI: the monitor takes only the latest frame.
+#[derive(Clone, Default)]
+pub(super) struct Monitor(Arc<Mutex<Vec<u8>>>);
+
+impl Monitor {
+    pub(super) fn take(&self) -> Result<Vec<u8>, String> {
+        Ok(std::mem::take(&mut *self.0.lock().map_err(error)?))
+    }
+
+    fn read(&self, mut output: impl Read) -> std::io::Result<()> {
+        loop {
+            let mut pixels = vec![0; 320 * 180 * 4];
+            match output.read_exact(&mut pixels) {
+                Ok(()) => *self.0.lock().unwrap_or_else(|e| e.into_inner()) = pixels,
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+                Err(e) => return Err(e),
+            }
+        }
+    }
 }
 
 #[derive(Default, Serialize)]
@@ -123,6 +147,7 @@ pub async fn movie_inputs() -> Result<Inputs, String> {
 pub(super) struct Capture {
     folder: PathBuf,
     pub(super) options: Options,
+    pub(super) monitor: Option<Monitor>,
 }
 
 impl Capture {
@@ -133,7 +158,12 @@ impl Capture {
             .to_string();
         let folder = crate::settings::unused_path(&root, &name);
         fs::create_dir(&folder).map_err(error)?;
-        Ok(Self { folder, options })
+        let monitor = (options.monitor && options.camera.is_some()).then(Monitor::default);
+        Ok(Self {
+            folder,
+            options,
+            monitor,
+        })
     }
 
     pub(super) fn screen(
@@ -200,10 +230,16 @@ impl Capture {
             .as_secs_f64();
         let mut devices = Vec::new();
         if let Some(id) = &self.options.camera {
-            devices.push(Encoder::device(id, true, epoch, &self.folder)?);
+            devices.push(Encoder::device(
+                id,
+                true,
+                epoch,
+                &self.folder,
+                self.monitor.clone(),
+            )?);
         }
         if let Some(id) = &self.options.audio {
-            devices.push(Encoder::device(id, false, epoch, &self.folder)?);
+            devices.push(Encoder::device(id, false, epoch, &self.folder, None)?);
         }
         let mut screen = Encoder::screen(width, height, epoch, &self.folder)?;
         let interval = Duration::from_secs_f64(1. / f64::from(FPS));
@@ -301,7 +337,13 @@ impl Encoder {
         Self::start(cmd.arg(folder.join(SCREEN)), SCREEN)
     }
 
-    fn device(id: &str, camera: bool, epoch: f64, folder: &Path) -> Result<Self, String> {
+    fn device(
+        id: &str,
+        camera: bool,
+        epoch: f64,
+        folder: &Path,
+        monitor: Option<Monitor>,
+    ) -> Result<Self, String> {
         let mut cmd = encoder();
         cmd.args(["-stats_period", "0.05", "-use_wallclock_as_timestamps", "1"]);
         Self::device_input(&mut cmd, id, camera)?;
@@ -323,7 +365,31 @@ impl Encoder {
             ]);
         }
         let name = if camera { CAMERA } else { AUDIO };
-        Self::start(cmd.arg(folder.join(name)), name)
+        cmd.arg(folder.join(name));
+        if let Some(monitor) = monitor {
+            return Self::monitored_camera(cmd, monitor);
+        }
+        Self::start(&mut cmd, name)
+    }
+
+    fn monitored_camera(mut cmd: Command, monitor: Monitor) -> Result<Self, String> {
+        // A second output from the same input also works with exclusive webcams.
+        cmd.args(["-map", "0:v:0", "-vf", "setpts=PTS-STARTPTS,fps=8,scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2",
+            "-pix_fmt", "rgba", "-f", "rawvideo", "-flush_packets", "1", "pipe:1"]);
+        let mut encoder = Self::start(&mut cmd, CAMERA)?;
+        let output = encoder
+            .child
+            .stdout
+            .take()
+            .ok_or("No webcam monitor output.")?;
+        thread::Builder::new()
+            .spawn(move || {
+                if let Err(e) = monitor.read(output) {
+                    eprintln!("Could not read the webcam monitor: {e}");
+                }
+            })
+            .map_err(error)?;
+        Ok(encoder)
     }
 
     fn device_input(cmd: &mut Command, id: &str, camera: bool) -> Result<(), String> {
@@ -500,6 +566,7 @@ mod tests {
                 window: None,
                 audio: None,
                 camera: None,
+                monitor: false,
             },
         )
         .unwrap();
@@ -518,5 +585,29 @@ mod tests {
         assert_eq!(info["width"], 162);
         assert_eq!(info["height"], 92);
         assert!(info["frames"].as_u64().unwrap() >= 7, "{info}");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with H.264"]
+    fn camera_monitor_and_recording_share_a_single_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(CAMERA);
+        let mut cmd = encoder();
+        cmd.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:size=640x360:rate=20:duration=1",
+        ]);
+        video(&mut cmd, 0., "setsar=1");
+        cmd.arg(&path);
+        let monitor = Monitor::default();
+        let mut camera = Encoder::monitored_camera(cmd, monitor.clone()).unwrap();
+        camera.finish().unwrap();
+        let pixels = monitor.take().unwrap();
+        assert_eq!(pixels.len(), 320 * 180 * 4);
+        assert!(pixels[0] > 200 && pixels[1] < 10);
+        assert!(monitor.take().unwrap().is_empty());
+        assert!(fs::metadata(path).unwrap().len() > 0);
     }
 }

@@ -1,12 +1,14 @@
 html, body { height: 100%; overflow: hidden; }
-body { min-height: 0; background: var(--t-elevated); cursor: default; -webkit-user-select: none; user-select: none; }
+body { min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; background: var(--t-elevated); cursor: default; -webkit-user-select: none; user-select: none; }
+#self { width: 100%; height: calc(100% - 48px); background: black; cursor: move; }
+#self:not([hidden]) { display: block; }
 .recorder {
   display: flex;
   align-items: center;
   gap: var(--t-2);
-  height: 100%;
+  height: 48px;
   padding-inline: var(--t-4) var(--t-2);
 }
-#timer { font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#timer { cursor: move; font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #stop { margin-inline-start: auto; }
 .stop-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }

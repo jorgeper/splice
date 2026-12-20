@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Splice — Video project</title>
-  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="project.css">
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="editor.css"><link rel="stylesheet" href="project.css">
 </head>
 <body>
 <header>
@@ -18,22 +18,16 @@
   </select>
   <button class="t-btn primary" id="export">Export…</button>
   <div id="tools" class="row" role="toolbar" aria-label="Video annotations" hidden>
-    <button class="t-btn small icon quiet" data-tool="arrow" aria-label="Arrow" title="Arrow"><svg><use href="tofu/icons.svg#arrow-up-right"></use></svg></button>
-    <button class="t-btn small icon quiet" data-tool="box" aria-label="Rectangle" title="Rectangle"><svg><use href="tofu/icons.svg#square"></use></svg></button>
-    <button class="t-btn small icon quiet" data-tool="pen" aria-label="Pen" title="Pen"><svg><use href="tofu/icons.svg#edit"></use></svg></button>
-    <button class="t-btn small icon quiet" data-tool="text" aria-label="Text" title="Text"><svg><use href="tofu/icons.svg#type"></use></svg></button>
-    <input type="color" id="color" value="#ff5349" aria-label="Annotation color" title="Color">
-    <input type="range" id="weight" min="1" max="16" value="5" aria-label="Annotation size" title="Size">
-    <label><input type="checkbox" id="fade" checked> Fade</label>
-    <span class="spacer"></span>
-    <button class="t-btn quiet small" id="rewrite" hidden>Edit text</button>
-    <button class="t-btn small" id="retime" hidden>Use range</button>
-    <button class="t-btn small icon quiet" id="erase" aria-label="Remove annotation" title="Remove annotation" hidden><svg><use href="tofu/icons.svg#delete"></use></svg></button>
+    <div class="tool-group" id="markTools" role="group" aria-label="Annotation tools"></div>
+    <button id="appearance" class="t-btn icon quiet" aria-label="Annotation options" aria-controls="options" aria-expanded="false" title="Annotation options"><svg><use href="tofu/icons.svg#palette"></use></svg></button>
+    <label title="Fade in and out"><input type="checkbox" id="fade" checked> Fade</label>
+    <button class="t-btn quiet small" id="resetFrame" hidden>Reset crop</button>
+    <button class="t-btn small" id="retime" hidden title="Show this annotation only from the selected start to the selected end">Use range</button>
     <button class="t-btn small" id="done">Done</button>
   </div>
 </header>
 <main>
-  <div id="picture">
+  <div id="frameView"><div id="picture">
     <video id="screen" muted playsinline preload="auto" aria-label="Screen recording"></video>
     <div id="pip" hidden>
       <div id="viewport"><video id="camera" muted playsinline preload="auto" aria-label="Drag to move webcam"></video></div>
@@ -44,16 +38,17 @@
     </div>
     <canvas id="ink" aria-label="Draw on the video"></canvas>
     <audio id="audio" preload="auto"></audio>
-  </div>
+  </div></div>
+  <section id="options" aria-label="Annotation options" hidden></section>
 </main>
 <section id="editor" aria-label="Video timeline">
   <div class="row">
     <button class="t-btn primary small" id="play" title="Play or pause (Space)">Play</button>
     <output id="time"></output>
     <span class="spacer"></span>
-    <button class="t-btn small" id="in" title="Mark in (I)">In</button>
-    <button class="t-btn small" id="out" title="Mark out (O)">Out</button>
-    <button class="t-btn small" id="keep">Keep range</button>
+    <button class="t-btn small" id="in" title="In (I): start the selection at the playhead. Move forward and set the end.">Set start</button>
+    <button class="t-btn small" id="out" title="Out (O): end the selection at the playhead. Keep or delete the highlighted section.">Set end</button>
+    <button class="t-btn small" id="keep" title="Keep only the highlighted section and remove the rest">Keep range</button>
     <button class="t-btn quiet small" id="clear">Clear</button>
     <button class="t-btn small" id="split" title="Split at playhead (S)">Split</button>
     <button class="t-btn small danger" id="delete">Delete clip</button>
@@ -80,7 +75,7 @@
         <option value="3,3">Top left</option><option value="97,3">Top right</option>
         <option value="3,97">Bottom left</option><option value="97,97">Bottom right</option>
       </select>
-      <input type="range" id="size" aria-label="Webcam size" min="10" max="75">
+      <input type="range" id="cameraSize" aria-label="Webcam size" min="10" max="75">
     </label>
   </div>
 </section>
@@ -91,7 +86,7 @@
   <textarea class="t-textarea" id="caption" maxlength="500" rows="3" required></textarea>
   <div class="t-dialog-acts">
     <button type="button" class="t-btn" id="cancelText">Cancel</button>
-    <button class="t-btn primary" value="ok">Apply</button>
+    <button class="t-btn primary" id="confirmText" value="ok">Apply</button>
   </div>
 </form></dialog>
 <script src="vendor/ink.js"></script>

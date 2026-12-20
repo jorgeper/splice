@@ -45,6 +45,7 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
         points: vec![[80, 90]],
         size: 3,
         fade: true,
+        appearance: None,
     });
     project.edit.crop.left = 40;
     project.save(&path).unwrap();
@@ -56,6 +57,27 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
     let loaded = Project::load(&path).unwrap();
     assert_eq!(loaded.edit.crop.left, 40);
     assert_eq!(loaded.edit.annotations[0].text, "Click here");
+}
+
+#[test]
+fn numbered_marks_preserve_appearance_and_redactions_cannot_fade() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = Project::create(folder.path(), 40, (320, 180), false, false).unwrap();
+    fs::write(folder.path().join(SCREEN), b"original").unwrap();
+    let mut project = Project::load(&path).unwrap();
+    project.edit.annotations.push(serde_json::from_str(r##"{
+        "tool":"step","start":2,"end":20,"text":"","points":[[80,90]],"size":6,"color":"#ff3344","fade":true,
+        "appearance":{"weight":4,"style":"solid","smooth":true,"shape":"classic","brush":"ink","ends":"tip","number":7}
+    }"##).unwrap());
+    project.save(&path).unwrap();
+    let mut loaded = Project::load(&path).unwrap();
+    let mark = &mut loaded.edit.annotations[0];
+    assert_eq!(mark.appearance.as_ref().unwrap().number, Some(7));
+    mark.tool = Tool::Redact;
+    mark.points.push([160, 110]);
+    assert!(loaded.validate().is_err());
+    loaded.edit.annotations[0].fade = false;
+    loaded.validate().unwrap();
 }
 
 #[test]
@@ -138,6 +160,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             start,
             end,
             fade,
+            appearance: None,
             points: vec![[20, 20], [60, 60]],
             color: "#00ff00".into(),
             text: String::new(),
@@ -160,7 +183,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
                 "-v",
                 "error",
                 "-show_entries",
-                "stream=codec_name:format=duration",
+                "stream=codec_name,width,height:format=duration",
                 "-of",
                 "json",
             ])
@@ -214,9 +237,17 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     loaded.edit.clips[0].muted = true;
     loaded.edit.clips[0].hidden = true;
     loaded.edit.annotations.clear();
+    loaded.edit.frame_crop = Some(crate::Region {
+        x: 10,
+        y: 20,
+        width: 200,
+        height: 120,
+    });
     let webm = folder.path().join("screen-only.webm");
     export::render(&loaded, &path, &webm, true, &[]).unwrap();
     let info = probe(&webm);
     assert_eq!(info["streams"].as_array().unwrap().len(), 1);
     assert_eq!(info["streams"][0]["codec_name"], "vp9");
+    assert_eq!(info["streams"][0]["width"], 200);
+    assert_eq!(info["streams"][0]["height"], 120);
 }

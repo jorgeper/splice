@@ -1,6 +1,11 @@
 const { invoke } = window.__TAURI__.core;
 const timer = document.querySelector("#timer");
 const stop = document.querySelector("#stop");
+const monitor = document.querySelector("#self");
+timer.title = "Drag to move the recording controls";
+monitor.onmousedown = timer.onmousedown = event => {
+  if (event.button === 0) invoke("move_recorder").catch(error => { timer.title = String(error); });
+};
 let stopping = false;
 
 function clock(ms) {
@@ -13,12 +18,22 @@ async function update() {
     if (status.phase === "recording" && !stopping) {
       timer.textContent = clock(status.elapsedMs);
       stop.disabled = false;
+      if (status.monitor) {
+        monitor.hidden = false;
+        const data = await invoke("recorder_frame");
+        if (data.byteLength) {
+          const image = new ImageData(new Uint8ClampedArray(data), monitor.width, monitor.height);
+          monitor.getContext("2d").putImageData(image, 0, 0);
+        }
+      }
     } else if (status.phase === "finishing" || stopping) {
       timer.textContent = "Finishing…";
       stop.disabled = true;
     }
-  } catch {
-    // Splice closes this window when the recording ends.
+  } catch (error) {
+    timer.title = String(error);
+  } finally {
+    setTimeout(update, monitor.hidden ? 250 : 125);
   }
 }
 stop.onclick = async () => {
@@ -27,5 +42,4 @@ stop.onclick = async () => {
   timer.textContent = "Finishing…";
   await invoke("recording_stop").catch(() => {});
 };
-setInterval(update, 250);
 update();

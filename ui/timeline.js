@@ -42,6 +42,13 @@ export function cutAnnotations(marks, from, to, keep) {
 export const fullCrop = { left: 0, top: 0, right: 100, bottom: 100 };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+export function dragTiming(mark, edge, delta, total) {
+  if (edge === "start") return { ...mark, start: clamp(mark.start + delta, 0, mark.end - 1) };
+  if (edge === "end") return { ...mark, end: clamp(mark.end + delta, mark.start + 1, total) };
+  const shift = clamp(delta, -mark.start, total - mark.end);
+  return { ...mark, start: mark.start + shift, end: mark.end + shift };
+}
+
 export function cameraBox(edit, w, h) {
   const { left, top, right, bottom } = edit.crop;
   const full = Math.min(w, h * 16 / 9) * edit.size / 100;

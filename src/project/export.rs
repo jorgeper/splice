@@ -59,6 +59,9 @@ fn graph(project: &Project, camera: bool, audio: bool, layers: &[Layer]) -> Stri
             layer.x, layer.y
         ));
     }
+    if let Some(r) = edit.frame_crop {
+        graph.push_str(&format!(",crop={}:{}:{}:{}", r.width, r.height, r.x, r.y));
+    }
     graph.push_str("[out]");
     if audio {
         let input = if camera { 2 } else { 1 };

@@ -58,6 +58,33 @@ enum Tool {
     Box,
     Pen,
     Text,
+    Highlight,
+    Redact,
+    Step,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Appearance {
+    weight: u32,
+    style: String,
+    smooth: bool,
+    shape: String,
+    brush: String,
+    ends: String,
+    number: Option<u64>,
+}
+
+impl Appearance {
+    fn valid(&self) -> bool {
+        (1..=16).contains(&self.weight)
+            && matches!(self.style.as_str(), "solid" | "dashed" | "dotted")
+            && matches!(self.shape.as_str(), "classic" | "block" | "tapered")
+            && matches!(
+                self.brush.as_str(),
+                "ink" | "pencil" | "calligraphy" | "fountain" | "fineliner"
+            )
+            && matches!(self.ends.as_str(), "tip" | "both" | "none")
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -70,6 +97,8 @@ struct Annotation {
     points: Vec<[u32; 2]>,
     text: String,
     fade: bool,
+    #[serde(default)]
+    appearance: Option<Appearance>,
 }
 
 pub fn ffmpeg() -> Command {
@@ -108,6 +137,8 @@ pub struct Edit {
     clips: Vec<Clip>,
     #[serde(default)]
     crop: Crop,
+    #[serde(default, rename = "frameCrop")]
+    frame_crop: Option<crate::Region>,
     #[serde(default)]
     annotations: Vec<Annotation>,
     // Percent of the available travel, so even a resized camera stays inside the image.
@@ -156,6 +187,7 @@ impl Project {
                 y: 97,
                 size: 25,
                 crop: Crop::default(),
+                frame_crop: None,
                 annotations: vec![],
             },
         };
@@ -168,6 +200,15 @@ impl Project {
             return Err("Unsupported Splice project version or frame rate.".into());
         }
         let edit = &self.edit;
+        if let Some(r) = edit.frame_crop
+            && (r.width < 2
+                || r.height < 2
+                || [r.x, r.y, r.width, r.height].iter().any(|n| n % 2 != 0)
+                || r.x.saturating_add(r.width) > self.width
+                || r.y.saturating_add(r.height) > self.height)
+        {
+            return Err("Invalid video crop.".into());
+        }
         let crop = &edit.crop;
         if crop.right > 100
             || crop.bottom > 100
@@ -207,9 +248,18 @@ impl Project {
                 || !mark.color.starts_with('#')
                 || !mark.color[1..].bytes().all(|b| b.is_ascii_hexdigit())
                 || mark.text.chars().count() > 500
+                || mark.appearance.as_ref().is_some_and(|a| !a.valid())
                 || match mark.tool {
                     Tool::Text => mark.points.len() != 1 || mark.text.trim().is_empty(),
-                    Tool::Arrow | Tool::Box => mark.points.len() != 2,
+                    Tool::Step => {
+                        mark.points.len() != 1
+                            || !matches!(
+                                mark.appearance.as_ref().and_then(|a| a.number),
+                                Some(1..=9_007_199_254_740_991)
+                            )
+                    }
+                    Tool::Redact => mark.points.len() != 2 || mark.fade,
+                    Tool::Arrow | Tool::Box | Tool::Highlight => mark.points.len() != 2,
                     Tool::Pen => !(1..=2048).contains(&mark.points.len()),
                 }
                 || mark

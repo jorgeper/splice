@@ -8,17 +8,7 @@
 <body>
 <header class="t-bar solid" aria-label="Capture controls">
   <div class="toolbar-row">
-  <div class="tool-group" role="group" aria-label="Annotation tools">
-      <button type="button" class="t-btn icon quiet" data-tool="select" aria-pressed="false" aria-label="Select and move" title="Select and move (V)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#mouse-pointer-2"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="arrow" aria-pressed="true" aria-label="Arrow" title="Arrow"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#arrow-up-right"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="box" aria-pressed="false" aria-label="Rectangle" title="Rectangle"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="pen" aria-pressed="false" aria-label="Pen" title="Pen"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#edit"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="highlight" aria-pressed="false" aria-label="Highlight" title="Highlight"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#highlighter"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="text" aria-pressed="false" aria-label="Text" title="Text"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#type"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="step" aria-pressed="false" aria-label="Number" title="Number"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#hash"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="redact" aria-pressed="false" aria-label="Redact" title="Redact"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#eye-off"></use></svg></button>
-      <button type="button" class="t-btn icon quiet" data-tool="crop" aria-pressed="false" aria-label="Crop" title="Crop"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#crop"></use></svg></button>
-  </div>
+  <div class="tool-group" id="markTools" role="group" aria-label="Annotation tools"></div>
   <button type="button" id="appearance" class="t-btn icon quiet" aria-label="Annotation options" aria-controls="options" aria-expanded="false" title="Annotation options"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#palette"></use></svg></button>
   <div class="tool-group history" role="group" aria-label="History">
       <button type="button" class="t-btn icon quiet" id="undo" disabled aria-label="Undo" title="Undo (⌘/Ctrl Z)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#undo"></use></svg></button>
@@ -32,22 +22,7 @@
 </header>
 <main id="stage" aria-label="Screenshot canvas">
   <canvas hidden></canvas>
-  <section id="options" aria-label="Annotation options" hidden>
-    <label title="Color">Color <input id="color" type="color" value="#ed483d"></label>
-    <label title="Stroke width">Width <input id="size" type="range" min="1" max="16" step="1" value="4"><output id="weightValue" for="size">4</output></label>
-    <label>Shape <select id="shape"><option value="tapered">Tapered</option><option value="block">Block</option><option value="classic">Classic</option></select></label>
-    <label>Brush <select id="brush"><option value="ink">Ink</option><option value="calligraphy">Calligraphy</option><option value="fountain">Fountain pen</option><option value="pencil">Pencil</option><option value="fineliner">Fineliner</option></select></label>
-    <label class="smooth-option" title="Smooth freehand curves"><input id="smooth" type="checkbox" role="switch"> Smooth</label>
-    <label>Line <select id="lineStyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
-    <label>Ends <select id="ends"><option value="tip">Single</option><option value="both">Double</option><option value="none">None</option></select></label>
-    <label>Number <input id="numberValue" type="number" min="1" step="1"></label>
-    <div id="layerActions" role="group" aria-label="Layer actions" hidden>
-      <button type="button" id="editText" class="t-btn small icon quiet" aria-label="Edit text" title="Edit text"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#edit"></use></svg></button>
-      <button type="button" id="backward" class="t-btn small icon quiet" aria-label="Send backward" title="Send backward"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#send-to-back"></use></svg></button>
-      <button type="button" id="forward" class="t-btn small icon quiet" aria-label="Bring forward" title="Bring forward"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#bring-to-front"></use></svg></button>
-      <button type="button" id="remove" class="t-btn small icon quiet" aria-label="Delete" title="Delete"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#delete"></use></svg></button>
-    </div>
-  </section>
+  <section id="options" aria-label="Annotation options" hidden></section>
 </main>
 <footer><span id="status" role="status">Opening capture…</span><output id="dimensions"></output></footer>
 <dialog class="t-dialog" id="entry"><form method="dialog">
@@ -57,5 +32,5 @@
 </form></dialog>
 <script src="vendor/ink.js"></script>
 <script src="marks.js"></script>
-<script src="editor.js"></script>
+<script type="module" src="editor.js"></script>
 </body></html>

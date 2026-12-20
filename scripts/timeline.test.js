@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { length, locate, remove, slice, cutAnnotations, cameraBox, dragCamera, fullCrop } from "../ui/timeline.js";
+import { length, locate, remove, slice, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "../ui/timeline.js";
 
 const clips = [
   { start: 10, end: 40, muted: true },
@@ -52,4 +52,12 @@ test("webcam crop trims the dragged sides without stretching or moving the oppos
   expect(cameraBox(resized, 800, 450)).toEqual({ x: 500, y: 180, width: 300, height: 270, full: 600 });
   expect(dragCamera(resized, 800, 450, "e", true, -800, 0).crop.right).toBe(65);
   expect(dragCamera(resized, 800, 450, "", false, -800, 0).x).toBe(0);
+});
+
+test("dragging a timed mark preserves duration; dragging its edges leaves at least one frame", () => {
+  const mark = { start: 10, end: 30, value: "Label" };
+  expect(dragTiming(mark, undefined, 100, 50)).toEqual({ start: 30, end: 50, value: "Label" });
+  expect(dragTiming(mark, undefined, -100, 50)).toEqual({ start: 0, end: 20, value: "Label" });
+  expect(dragTiming(mark, "start", 50, 50)).toEqual({ ...mark, start: 29 });
+  expect(dragTiming(mark, "end", -50, 50)).toEqual({ ...mark, end: 11 });
 });
