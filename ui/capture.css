@@ -22,8 +22,15 @@ html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidd
   margin: 0;
   padding: var(--t-2) var(--t-4);
   font-size: var(--t-text-sm);
-  pointer-events: none;
+  cursor: default;
 }
+.record-actions { display: flex; gap: var(--t-2); align-items: center; }
+.overlay-bar:has(#inputs:not([hidden])) { flex-direction: column; border-radius: var(--t-r-lg); padding: var(--t-3); }
+#inputs { width: 100%; }
+#inputs label { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--t-2); }
+#inputs select { width: 300px; text-overflow: ellipsis; }
+#storage { display: block; max-width: 420px; margin-block: var(--t-2); color: var(--t-muted); }
+.overlay-bar [hidden], .overlay-bar[hidden], .overlay-pill[hidden] { display: none; }
 .overlay-bar {
   gap: var(--t-1);
   padding: var(--t-1);

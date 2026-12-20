@@ -1,0 +1,477 @@
+use super::{Captured, Pointer, Source, Take, cut, draw_pointer};
+use crate::{
+    error,
+    project::{self, AUDIO, CAMERA, FPS, Project, SCREEN, ffmpeg, unavailable},
+};
+use image::RgbaImage;
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File},
+    io::{Read, Seek, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, RecvTimeoutError, SyncSender},
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Deserialize)]
+pub struct Options {
+    pub(super) window: Option<u32>,
+    camera: Option<String>,
+    audio: Option<String>,
+}
+
+#[derive(Default, Serialize)]
+pub struct Inputs {
+    windows: Vec<(u32, String)>,
+    camera: Vec<(String, String)>,
+    audio: Vec<(String, String)>,
+}
+
+#[cfg(windows)]
+fn devices(list: &str, inputs: &mut Inputs) {
+    for line in list.lines() {
+        let Some((_, device)) = line.split_once('"') else {
+            continue;
+        };
+        let Some((name, kind)) = device.rsplit_once('"') else {
+            continue;
+        };
+        let items = match kind.trim() {
+            "(video)" => &mut inputs.camera,
+            "(audio)" => &mut inputs.audio,
+            _ => continue,
+        };
+        items.push((name.to_string(), name.to_string()));
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn devices(list: &str, inputs: &mut Inputs) {
+    let mut audio = false;
+    for line in list.lines() {
+        if line.contains("AVFoundation audio devices:") {
+            audio = true;
+        }
+        let Some((_, device)) = line.split_once("] [") else {
+            continue;
+        };
+        let Some((id, name)) = device.split_once("] ") else {
+            continue;
+        };
+        if id.parse::<u32>().is_err() || name.starts_with("Capture screen ") {
+            continue;
+        }
+        let items = if audio {
+            &mut inputs.audio
+        } else {
+            &mut inputs.camera
+        };
+        items.push((id.to_string(), name.to_string()));
+    }
+}
+
+#[tauri::command]
+pub async fn movie_inputs() -> Result<Inputs, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        // Both backends print their list to stderr and exit without opening a stream.
+        #[cfg(windows)]
+        let args = ["-list_devices", "true", "-f", "dshow", "-i", "dummy"];
+        #[cfg(target_os = "macos")]
+        let args = ["-f", "avfoundation", "-list_devices", "true", "-i", ":"];
+        let output = ffmpeg().args(args).output().map_err(unavailable)?;
+        let list = String::from_utf8_lossy(&output.stderr);
+        if list.contains("Unknown input format") {
+            return Err(format!("FFmpeg has no capture backend: {list}"));
+        }
+        let mut inputs = Inputs::default();
+        devices(&list, &mut inputs);
+        for window in xcap::Window::all().map_err(error)? {
+            if window.pid().ok() == Some(std::process::id())
+                || window.is_minimized().unwrap_or(true)
+            {
+                continue;
+            }
+            if let (Ok(id), Ok(title)) = (window.id(), window.title())
+                && !title.trim().is_empty()
+            {
+                inputs.windows.push((id, title));
+            }
+        }
+        Ok(inputs)
+    })
+    .await
+    .map_err(error)?
+}
+
+pub(super) struct Capture {
+    folder: PathBuf,
+    pub(super) options: Options,
+}
+
+impl Capture {
+    pub(super) fn new(root: PathBuf, options: Options) -> Result<Self, String> {
+        fs::create_dir_all(&root).map_err(error)?;
+        let name = chrono::Local::now()
+            .format("Video %Y-%m-%d at %H.%M.%S")
+            .to_string();
+        let folder = crate::settings::unused_path(&root, &name);
+        fs::create_dir(&folder).map_err(error)?;
+        Ok(Self { folder, options })
+    }
+
+    pub(super) fn screen(
+        &self,
+        first: RgbaImage,
+        pointer: Option<Pointer>,
+        frames: Receiver<Captured>,
+        stop: &AtomicBool,
+        source: Source,
+    ) -> Result<Take, String> {
+        let mut area = first;
+        let mut initial = area.clone();
+        draw_pointer(&mut initial, source, pointer.as_ref());
+        self.record(initial, stop, || {
+            let captured = match frames.recv_timeout(Duration::from_millis(100)) {
+                Ok(c) => c,
+                Err(RecvTimeoutError::Timeout) => return Ok(None),
+                Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
+                    return Ok(None);
+                }
+                Err(_) => return Err("The display stopped sending frames.".into()),
+            };
+            if let Some(frame) = captured.frame {
+                area = cut(frame, source)?;
+            }
+            let mut image = area.clone();
+            draw_pointer(&mut image, source, captured.pointer.as_ref());
+            Ok(Some(image))
+        })
+    }
+
+    pub(super) fn window(
+        &self,
+        id: u32,
+        stop: &AtomicBool,
+        ready: SyncSender<Result<Instant, String>>,
+    ) -> Result<Take, String> {
+        let window = xcap::Window::all()
+            .map_err(error)?
+            .into_iter()
+            .find(|w| w.id().ok() == Some(id))
+            .ok_or("The selected window closed.")?;
+        let first = window.capture_image().map_err(error)?;
+        ready.send(Ok(Instant::now())).map_err(error)?;
+        self.record(first, stop, || {
+            if window.is_minimized().map_err(error)? {
+                return Err("The recorded window was minimized.".into());
+            }
+            window.capture_image().map(Some).map_err(error)
+        })
+    }
+
+    fn record(
+        &self,
+        mut image: RgbaImage,
+        stop: &AtomicBool,
+        mut next: impl FnMut() -> Result<Option<RgbaImage>, String>,
+    ) -> Result<Take, String> {
+        let (width, height) = image.dimensions();
+        let size = (width.next_multiple_of(2), height.next_multiple_of(2));
+        let epoch = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(error)?
+            .as_secs_f64();
+        let mut devices = Vec::new();
+        if let Some(id) = &self.options.camera {
+            devices.push(Encoder::device(id, true, epoch, &self.folder)?);
+        }
+        if let Some(id) = &self.options.audio {
+            devices.push(Encoder::device(id, false, epoch, &self.folder)?);
+        }
+        let mut screen = Encoder::screen(width, height, epoch, &self.folder)?;
+        let interval = Duration::from_secs_f64(1. / f64::from(FPS));
+        let recording = (|| {
+            loop {
+                let tick = Instant::now();
+                screen.write(image.as_raw())?;
+                for device in &mut devices {
+                    device.check()?;
+                }
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                thread::sleep(interval.saturating_sub(tick.elapsed()));
+                if let Some(frame) = next()? {
+                    if frame.dimensions() != (width, height) {
+                        return Err("Recording ended because the window changed size.".to_string());
+                    }
+                    image = frame;
+                }
+            }
+            Ok(())
+        })();
+        for device in &mut devices {
+            device.stop_device();
+        }
+        screen.child.stdin.take();
+        screen.finish()?;
+        let frames = screen.frame_count()?;
+        let mut audio = false;
+        let mut camera = false;
+        let mut problems = Vec::new();
+        for mut device in devices {
+            match device.finish() {
+                Ok(()) if device.name == CAMERA => camera = true,
+                Ok(()) => audio = true,
+                Err(e) => problems.push(e),
+            }
+        }
+        let path = Project::create(&self.folder, frames, size, camera, audio)?;
+        if let Err(problem) = recording
+            && problems.is_empty()
+        {
+            problems.push(problem);
+        }
+        if !problems.is_empty() {
+            return Err(format!(
+                "{} Open the partial project at {}.",
+                problems.join("\n"),
+                path.display()
+            ));
+        }
+        Ok(Take::Project(path))
+    }
+}
+
+struct Encoder {
+    child: Child,
+    log: File,
+    name: &'static str,
+}
+
+impl Encoder {
+    fn start(mut command: Command, folder: &Path, name: &'static str) -> Result<Self, String> {
+        let log = tempfile::tempfile().map_err(error)?;
+        let child = command
+            .arg(folder.join(name))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(log.try_clone().map_err(error)?)
+            .spawn()
+            .map_err(unavailable)?;
+        Ok(Self { child, log, name })
+    }
+
+    fn screen(width: u32, height: u32, epoch: f64, folder: &Path) -> Result<Self, String> {
+        let mut cmd = encoder();
+        // Only the screen needs a final frame count. A long stats period on
+        // interactive device inputs would also delay FFmpeg reading Stop.
+        cmd.args(["-progress", "pipe:1", "-stats_period", "3600"]);
+        cmd.args([
+            "-f",
+            "rawvideo",
+            "-pixel_format",
+            "rgba",
+            "-video_size",
+            &format!("{width}x{height}"),
+            "-framerate",
+            &FPS.to_string(),
+            "-use_wallclock_as_timestamps",
+            "1",
+            "-i",
+            "pipe:0",
+        ]);
+        video(&mut cmd, epoch, "pad=ceil(iw/2)*2:ceil(ih/2)*2");
+        Self::start(cmd, folder, SCREEN)
+    }
+
+    fn device(id: &str, camera: bool, epoch: f64, folder: &Path) -> Result<Self, String> {
+        let mut cmd = encoder();
+        cmd.args(["-stats_period", "0.05", "-use_wallclock_as_timestamps", "1"]);
+        #[cfg(windows)]
+        {
+            let kind = if camera { "video" } else { "audio" };
+            cmd.args(["-f", "dshow", "-rtbufsize", "128M"]);
+            if !camera {
+                cmd.args(["-audio_buffer_size", "50"]);
+            }
+            cmd.arg("-i").arg(format!("{kind}={id}"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            cmd.args(["-f", "avfoundation"]);
+            if camera {
+                cmd.args(["-framerate", "30"]);
+            }
+            cmd.arg("-i").arg(if camera {
+                format!("{id}:none")
+            } else {
+                format!("none:{id}")
+            });
+        }
+        if camera {
+            video(
+                &mut cmd,
+                epoch,
+                "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1",
+            );
+        } else {
+            cmd.args([
+                "-vn",
+                "-af",
+                &format!("asetpts=PTS-{epoch:.6}/TB,aresample=48000:async=1:first_pts=0"),
+                "-c:a",
+                "aac",
+                "-b:a",
+                "160k",
+            ]);
+        }
+        Self::start(cmd, folder, if camera { CAMERA } else { AUDIO })
+    }
+
+    fn problem(&mut self, reason: impl std::fmt::Display) -> String {
+        let mut log = String::new();
+        if let Err(e) = self
+            .log
+            .rewind()
+            .and_then(|_| (&mut self.log).take(2048).read_to_string(&mut log))
+        {
+            log = error(e);
+        }
+        format!(
+            "Could not record {} ({reason}). Check permissions, devices and FFmpeg. {}",
+            self.name,
+            log.trim()
+        )
+    }
+
+    fn check(&mut self) -> Result<(), String> {
+        if let Some(status) = self.child.try_wait().map_err(error)? {
+            return Err(self.problem(status));
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, frame: &[u8]) -> Result<(), String> {
+        self.child
+            .stdin
+            .as_mut()
+            .ok_or("Screen encoder closed.")?
+            .write_all(frame)
+            .map_err(|e| self.problem(e))
+    }
+
+    fn stop_device(&mut self) {
+        if let Some(mut input) = self.child.stdin.take() {
+            let _ = input.write_all(b"q\n");
+        }
+    }
+
+    fn finish(&mut self) -> Result<(), String> {
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().map_err(error)? {
+                if !status.success() {
+                    return Err(self.problem(status));
+                }
+                return Ok(());
+            }
+            if start.elapsed() > Duration::from_secs(15) {
+                return Err(self.problem("stop timed out"));
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+    }
+
+    fn frame_count(&mut self) -> Result<u32, String> {
+        let mut progress = String::new();
+        self.child
+            .stdout
+            .take()
+            .ok_or("No encoder output.")?
+            .read_to_string(&mut progress)
+            .map_err(error)?;
+        progress
+            .lines()
+            .rev()
+            .find_map(|line| line.strip_prefix("frame="))
+            .and_then(|s| s.trim().parse().ok())
+            .filter(|n| *n > 0)
+            .ok_or_else(|| self.problem("no frames received"))
+    }
+}
+
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        if !matches!(self.child.try_wait(), Ok(Some(_))) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+fn encoder() -> Command {
+    let mut command = project::ffmpeg();
+    // Timestamp every input against the same clock, including device startup
+    // latency and time when a static desktop supplies no new frames.
+    command.args(["-v", "error", "-n", "-copyts", "-abort_on", "empty_output"]);
+    command
+}
+
+fn video(cmd: &mut Command, epoch: f64, filter: &str) {
+    cmd.args([
+        "-an",
+        "-vf",
+        &format!("setpts=PTS-{epoch:.6}/TB,fps={FPS}:start_time=0,{filter}"),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "40",
+    ]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires FFmpeg with H.264"]
+    fn static_screen_keeps_elapsed_time_and_pads_odd_sizes() {
+        let folder = tempfile::tempdir().unwrap();
+        let capture = Capture::new(
+            folder.path().to_owned(),
+            Options {
+                window: None,
+                audio: None,
+                camera: None,
+            },
+        )
+        .unwrap();
+        let stop = AtomicBool::new(false);
+        let take = capture
+            .record(RgbaImage::new(161, 91), &stop, || {
+                thread::sleep(Duration::from_millis(400));
+                stop.store(true, Ordering::Release);
+                Ok(None)
+            })
+            .unwrap();
+        let Take::Project(path) = take else {
+            panic!("expected video project")
+        };
+        let info: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(info["width"], 162);
+        assert_eq!(info["height"], 92);
+        assert!(info["frames"].as_u64().unwrap() >= 7, "{info}");
+    }
+}

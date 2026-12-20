@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod editor;
 mod platform;
+mod project;
 mod recording;
 mod settings;
 mod uninstall;
@@ -312,6 +313,15 @@ fn on_menu(app: &AppHandle, id: &str) {
         "capture" => start(app),
         "screen" => capture_screen(app),
         "record" => toggle_recording(app),
+        "movie" => {
+            if !recording::capturing(app)
+                && let Some(window) = app.get_webview_window("capture")
+                && let Err(e) = window.eval("window.startCapture?.('movie')")
+            {
+                alert(app, error(e));
+            }
+        }
+        "open-project" => project::pick(app),
         "copy-last" => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -331,6 +341,12 @@ fn on_menu(app: &AppHandle, id: &str) {
             }
         }
         "uninstall" => uninstall::start(app),
+        "quit" if recording::capturing(app) => {
+            alert(
+                app,
+                "Please stop recording and wait for it to finish before quitting.",
+            );
+        }
         "quit" => app.exit(0),
         _ => {}
     }
@@ -341,6 +357,8 @@ fn main() {
         .manage(editor::Editors::default())
         .manage(Last::default())
         .manage(recording::Store::default())
+        .manage(project::Projects::default())
+        .register_uri_scheme_protocol("track", project::stream)
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
@@ -356,6 +374,11 @@ fn main() {
             recording::recording_start,
             recording::recording_status,
             recording::recording_stop,
+            recording::movie::movie_inputs,
+            project::project_info,
+            project::project_save,
+            project::project_export,
+            project::project_reveal,
             recording::video_info,
             recording::video_bytes,
             recording::video_save,
@@ -387,6 +410,8 @@ fn main() {
                 .item(&capture)
                 .text("screen", "Capture entire screen")
                 .item(&record)
+                .text("movie", "Record video project…")
+                .text("open-project", "Open video project…")
                 .separator()
                 .item(&copy_last)
                 .text("folder", "Open screenshot folder")

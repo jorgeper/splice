@@ -1,0 +1,41 @@
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100dvh; display: grid; grid-template-rows: auto minmax(0,1fr) auto auto;
+  user-select: none; -webkit-user-select: none; background: var(--t-elevated);
+  font-size: var(--t-text-sm); color: var(--t-text);
+}
+header, footer, .row, label { display: flex; align-items: center; gap: var(--t-2); }
+header, footer { padding: var(--t-2) var(--t-4); }
+header { border-bottom: 1px solid var(--t-hair); }
+.spacer { flex: 1; }
+main { display: grid; place-items: center; background: var(--t-desk); overflow: hidden; }
+#picture { position: relative; background: #111; }
+video { display: block; width: 100%; height: 100%; }
+#screen { cursor: pointer; }
+#camera { position: absolute; cursor: grab; touch-action: none; }
+#camera:hover { outline: 2px solid white; }
+#camera:active { cursor: grabbing; }
+#editor { padding: var(--t-3) var(--t-4); border-top: 1px solid var(--t-hair); }
+#time, #marks { font: 12px var(--t-mono); white-space: nowrap; }
+#play { min-width: 64px; }
+#timeline { position: relative; margin: var(--t-2) 8px var(--t-3); }
+#seek { width: calc(100% + 16px); margin: 0 -8px; display: block; cursor: ew-resize; }
+#lanes { padding-top: 4px; }
+.lane { display: flex; height: 26px; margin-top: 3px; }
+.lane button {
+  min-width: 0; border: 1px solid var(--t-elevated); border-radius: 5px; padding: 0;
+  font: inherit; font-size: 11px; overflow: hidden; white-space: nowrap; cursor: pointer;
+  background: #294b86; color: white;
+}
+.lane.camera button { background: #694898; }
+.lane.audio button { background: #146756; }
+.lane button.current { border-color: var(--t-text); box-shadow: inset 0 0 0 1px white; }
+.lane button.off { opacity: .4; }
+#head, #selection { position: absolute; pointer-events: none; bottom: 0; top: 16px; }
+#head { background: var(--t-link); width: 2px; }
+#selection { background: #ffb00030; border-inline: 2px solid #ffb000; }
+#size { width: 100px; }
+footer { justify-content: space-between; border-top: 1px solid var(--t-hair); color: var(--t-muted); font-size: var(--t-text-xs); }
+#status { overflow-wrap: anywhere; max-height: 54px; overflow: auto; user-select: text; }
+#status.error { color: var(--t-text); font-weight: 600; }

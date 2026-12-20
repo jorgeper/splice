@@ -6,6 +6,15 @@ const toolbar = document.querySelector("#recording-toolbar");
 const size = document.querySelector("#recording-size");
 const record = document.querySelector("#start-recording");
 const pointerButton = document.querySelector("#recording-pointer");
+const format = document.querySelector("#format");
+const inputs = document.querySelector("#inputs");
+const source = document.querySelector("#source");
+const audio = document.querySelector("#audio");
+const camera = document.querySelector("#camera");
+const storage = document.querySelector("#storage");
+const guidance = storage.textContent;
+let loadingInputs = false;
+let generation = 0;
 // idle, loading, selecting, ready (an area to record is chosen), finishing
 let phase = "idle";
 // "screenshot" finishes on release; "recording" asks before it starts.
@@ -30,6 +39,7 @@ function point(event) {
 }
 
 function clear() {
+  generation++;
   image.removeAttribute("src");
   if (frameUrl) URL.revokeObjectURL(frameUrl);
   frameUrl = undefined;
@@ -56,7 +66,11 @@ async function finish(region = null) {
 window.startCapture = async (captureMode = "screenshot") => {
   if (phase !== "idle") return;
   phase = "loading";
-  mode = captureMode;
+  mode = captureMode === "movie" ? "recording" : captureMode;
+  format.value = "gif";
+  inputs.hidden = true;
+  pointerButton.hidden = false;
+  loadingInputs = record.disabled = false;
   let reportingCommand = "report_capture";
   try {
     const bytes = await invoke("freeze");
@@ -73,6 +87,7 @@ window.startCapture = async (captureMode = "screenshot") => {
     }
     await invoke("reveal");
     phase = "selecting";
+    if (captureMode === "movie") videoProject();
   } catch (reason) {
     await invoke("finish", { region: null }).finally(clear);
     await invoke(reportingCommand, { message: String(reason) });
@@ -94,11 +109,77 @@ function placeToolbar() {
   toolbar.style.top = top + "px";
 }
 
+function fullScreen() {
+  chosen = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight };
+  phase = "ready";
+  hint.hidden = true;
+  box.hidden = false;
+  Object.assign(box.style, { left: "0", top: "0", width: "100%", height: "100%" });
+  size.textContent = `${chosen.width} × ${chosen.height}`;
+  placeToolbar();
+}
+function videoProject() {
+  fullScreen();
+  format.value = "project";
+  loadInputs();
+}
+function updateSource() {
+  const windowSelected = source.value !== "" && source.value !== "region";
+  pointerButton.hidden = windowSelected;
+  box.hidden = windowSelected;
+  if (windowSelected) {
+    size.textContent = "Window";
+    placeToolbar();
+  } else if (source.value === "") {
+    fullScreen();
+    source.querySelector("[value=region]")?.remove();
+  }
+}
+async function loadInputs() {
+  const run = ++generation;
+  inputs.hidden = format.value !== "project";
+  pointerButton.hidden = false;
+  box.hidden = false;
+  size.textContent = `${chosen.width} × ${chosen.height}`;
+  loadingInputs = record.disabled = !inputs.hidden;
+  placeToolbar();
+  if (inputs.hidden) return;
+  storage.textContent = "Looking for devices…";
+  source.replaceChildren(new Option("Full screen", ""));
+  if (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight) {
+    source.add(new Option("Selected region", "region", true, true));
+  }
+  audio.replaceChildren(new Option("Off", ""));
+  camera.replaceChildren(new Option("Off", ""));
+  try {
+    const devices = await invoke("movie_inputs");
+    if (run !== generation) return;
+    for (const [select, list] of [[source, devices.windows], [camera, devices.camera], [audio, devices.audio]]) {
+      for (const [id, name] of list) select.add(new Option(name, String(id)));
+      if (!list.length && select !== source) select.options[0].text = "Off · No device found";
+    }
+    storage.textContent = guidance;
+    loadingInputs = record.disabled = false;
+  } catch (reason) {
+    if (run === generation) storage.textContent = String(reason);
+  }
+  if (phase === "ready") placeToolbar();
+}
+document.querySelector("#full").onclick = fullScreen;
+document.querySelector("#movie").onclick = videoProject;
+format.onchange = loadInputs;
+source.onchange = updateSource;
+
 async function startRecording() {
-  if (phase !== "ready" || !chosen) return;
+  if (phase !== "ready" || !chosen || loadingInputs) return;
   phase = "finishing";
   try {
-    await invoke("recording_start", { region: chosen, pointer: pointerShown() });
+    const movie = inputs.hidden ? null : {
+      window: source.value && source.value !== "region" ? Number(source.value) : null,
+      audio: audio.value || null,
+      camera: camera.value || null
+    };
+    await invoke("recording_start", { region: chosen, pointer: pointerShown(), movie });
   } catch (reason) {
     await invoke("report_capture", { message: String(reason) });
   } finally {
@@ -107,7 +188,7 @@ async function startRecording() {
 }
 
 document.addEventListener("pointerdown", event => {
-  if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || toolbar.contains(event.target)) return;
+  if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || toolbar.contains(event.target) || hint.contains(event.target)) return;
   event.preventDefault();
   // Dragging again chooses another area.
   phase = "selecting";
@@ -144,12 +225,22 @@ document.addEventListener("pointerup", event => {
     chosen = region;
     phase = "ready";
     hint.hidden = true;
+    if (!inputs.hidden) {
+      if (!source.querySelector("[value=region]")) source.add(new Option("Selected region", "region"));
+      source.value = "region";
+      pointerButton.hidden = false;
+    }
     size.textContent = `${width} × ${height}`;
     placeToolbar();
     record.focus();
   } else {
-    box.hidden = true;
-    hint.hidden = false;
+    if (!inputs.hidden) {
+      source.value = "";
+      updateSource();
+    } else {
+      box.hidden = true;
+      hint.hidden = false;
+    }
   }
 });
 document.addEventListener("pointercancel", () => {
@@ -157,6 +248,7 @@ document.addEventListener("pointercancel", () => {
 });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") finish();
+  else if (event.target.closest("select") || (event.key === "Enter" && event.target.closest("button"))) return;
   else if (event.key === "Enter" && phase === "ready") {
     event.preventDefault();
     startRecording();

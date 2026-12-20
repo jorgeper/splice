@@ -2,11 +2,23 @@
 <html lang="en"><meta charset="utf-8"><title>Splice</title>
 <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="capture.css">
 <body><img id="frame" alt="" draggable="false"><div id="selection" hidden></div>
-<p id="recording-hint" class="overlay-pill" hidden><span class="t-dot danger" aria-hidden="true"></span>Drag over the area to record · Esc cancels</p>
+<div id="recording-hint" class="overlay-pill" hidden><span class="t-dot danger" aria-hidden="true"></span>Drag over the area to record · Esc cancels
+  <button class="t-btn small" id="full">Full screen</button>
+  <button class="t-btn small" id="movie">Video project…</button>
+</div>
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
+  <div id="inputs" hidden>
+    <label>Capture<select class="t-select" id="source" aria-label="Screen or window"></select></label>
+    <label>Microphone<select class="t-select" id="audio"></select></label>
+    <label>Webcam<select class="t-select" id="camera"></select></label>
+    <small id="storage">Drag to choose a region. Original tracks are saved in your screenshot folder.</small>
+  </div>
+  <div class="record-actions">
+  <select class="t-select" id="format" aria-label="Recording format"><option value="gif">GIF</option><option value="project">Video project</option></select>
   <output id="recording-size" title="Drag again to choose another area"></output>
   <button type="button" class="t-btn icon quiet" id="recording-pointer" aria-pressed="true" aria-label="Show the pointer" title="Show the pointer (P)"><svg class="pointer-icon" aria-hidden="true"><use href="tofu/icons.svg#mouse-pointer-2"></use></svg></button>
   <button type="button" class="t-btn quiet" id="cancel-recording">Cancel</button>
   <button type="button" class="t-btn danger" id="start-recording" title="Record (Enter)"><svg class="record-icon" aria-hidden="true"><use href="tofu/icons.svg#circle"></use></svg>Record</button>
+  </div>
 </div>
 <script src="capture.js"></script></body></html>

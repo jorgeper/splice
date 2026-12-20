@@ -1,4 +1,4 @@
-//! Recording a region of the screen as an animated GIF.
+//! Recording GIFs and editable video projects.
 //!
 //! A recording starts from the capture overlay, runs with a small bar of
 //! controls beside the selected area, and opens in a window of its own when
@@ -29,6 +29,8 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
+pub mod movie;
+
 const FPS: u32 = 10;
 const MAX_EDGE: u32 = 1280;
 /// The window with the timer and Stop button.
@@ -42,10 +44,18 @@ struct Clip {
     height: u32,
     duration: Duration,
 }
+enum Take {
+    Gif(Clip),
+    Project(PathBuf),
+}
+enum Output {
+    Gif(NamedTempFile),
+    Project(movie::Capture),
+}
 struct Run {
     stop: Arc<AtomicBool>,
     started: Instant,
-    worker: JoinHandle<Result<Clip, String>>,
+    worker: JoinHandle<Result<Take, String>>,
     focus: Option<platform::Focus>,
 }
 #[derive(Default)]
@@ -88,7 +98,7 @@ pub fn capturing(app: &AppHandle) -> bool {
 pub fn active(app: &AppHandle) -> bool {
     matches!(*state(app), Recording::Active(_))
 }
-fn join(worker: JoinHandle<Result<Clip, String>>) -> Result<Clip, String> {
+fn join(worker: JoinHandle<Result<Take, String>>) -> Result<Take, String> {
     worker
         .join()
         .map_err(|_| "The recording stopped unexpectedly.".to_string())?
@@ -198,6 +208,7 @@ pub async fn recording_start(
     session: State<'_, Session>,
     region: Region,
     pointer: bool,
+    movie: Option<movie::Options>,
 ) -> Result<(), String> {
     if window.label() != "capture" {
         return Err("Recording must start from a screen selection.".into());
@@ -218,7 +229,10 @@ pub async fn recording_start(
     let (focus, result) = match taken {
         Ok(Some(shot)) => {
             let focus = shot.focus;
-            (focus, launch(&app, &window, shot, region, pointer).await)
+            (
+                focus,
+                launch(&app, &window, shot, region, pointer, movie).await,
+            )
         }
         Ok(None) => (None, Err("Capture expired".to_string())),
         Err(problem) => (None, Err(problem)),
@@ -248,6 +262,7 @@ async fn launch(
     shot: super::Shot,
     region: Region,
     show_pointer: bool,
+    movie: Option<movie::Options>,
 ) -> Result<Run, String> {
     crop(&shot.image, region)?;
     let source = Source {
@@ -262,14 +277,20 @@ async fn launch(
     if let Some(focus) = shot.focus {
         platform::restore(focus);
     }
-    let folder = app.path().app_cache_dir().map_err(error)?;
-    std::fs::create_dir_all(&folder).map_err(error)?;
-    let file = NamedTempFile::new_in(folder).map_err(error)?;
+    let output = if let Some(options) = movie {
+        Output::Project(movie::Capture::new(settings::folder(app), options)?)
+    } else {
+        let folder = app.path().app_cache_dir().map_err(error)?;
+        std::fs::create_dir_all(&folder).map_err(error)?;
+        Output::Gif(NamedTempFile::new_in(folder).map_err(error)?)
+    };
     let (monitor, focus) = (shot.monitor_id, shot.focus);
     drop(shot);
-    tauri::async_runtime::spawn_blocking(move || begin(monitor, source, show_pointer, focus, file))
-        .await
-        .map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        begin(monitor, source, show_pointer, focus, output)
+    })
+    .await
+    .map_err(error)?
 }
 
 /// Ends the running recording and opens it once its last frame is written.
@@ -294,7 +315,10 @@ pub fn stop(app: &AppHandle) {
         if let Some(controls) = app.get_webview_window(CONTROLS) {
             let _ = controls.destroy();
         }
-        if let Err(problem) = result.and_then(|clip| open(&app, clip, focus)) {
+        if let Err(problem) = result.and_then(|take| match take {
+            Take::Gif(clip) => open(&app, clip, focus),
+            Take::Project(path) => super::project::open(&app, path),
+        }) {
             super::alert(&app, problem);
         }
     });
@@ -349,21 +373,24 @@ fn cut(frame: xcap::Frame, source: Source) -> Result<RgbaImage, String> {
 /// no larger than `MAX_EDGE`.
 fn compose(area: &RgbaImage, source: Source, pointer: Option<&Pointer>) -> RgbaImage {
     let mut image = area.clone();
-    if let Some(pointer) = pointer {
-        let (region, origin) = (source.region, source.origin);
-        image::imageops::overlay(
-            &mut image,
-            pointer.image.as_ref(),
-            i64::from(pointer.x) - i64::from(origin.0) - i64::from(region.x),
-            i64::from(pointer.y) - i64::from(origin.1) - i64::from(region.y),
-        );
-    }
+    draw_pointer(&mut image, source, pointer);
     if image.width().max(image.height()) > MAX_EDGE {
         image::DynamicImage::ImageRgba8(image)
             .resize(MAX_EDGE, MAX_EDGE, image::imageops::FilterType::Triangle)
             .into_rgba8()
     } else {
         image
+    }
+}
+fn draw_pointer(image: &mut RgbaImage, source: Source, pointer: Option<&Pointer>) {
+    if let Some(pointer) = pointer {
+        let (region, origin) = (source.region, source.origin);
+        image::imageops::overlay(
+            image,
+            pointer.image.as_ref(),
+            i64::from(pointer.x) - i64::from(origin.0) - i64::from(region.x),
+            i64::from(pointer.y) - i64::from(origin.1) - i64::from(region.y),
+        );
     }
 }
 /// A new frame of the screen, or only the pointer having moved over the old one.
@@ -434,7 +461,7 @@ fn begin(
     source: Source,
     show_pointer: bool,
     focus: Option<platform::Focus>,
-    file: NamedTempFile,
+    output: Output,
 ) -> Result<Run, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let stopping = stop.clone();
@@ -442,6 +469,15 @@ fn begin(
     // Where the recorder cannot draw the pointer, Splice draws it on each frame.
     let draw_pointer = show_pointer && !platform::RECORDER_DRAWS_POINTER;
     let worker = thread::spawn(move || {
+        if let Output::Project(capture) = &output
+            && let Some(id) = capture.options.window
+        {
+            return capture.window(id, &stopping, ready_sender);
+        }
+        let fps = match output {
+            Output::Gif(_) => FPS,
+            Output::Project(_) => super::project::FPS,
+        };
         let mut pointers = platform::PointerSampler::default();
         // Native capture objects (including macOS Objective-C objects) stay
         // on the thread that creates them; only RGBA frames cross threads.
@@ -455,7 +491,7 @@ fn begin(
             }
             let monitor = selected.ok_or("The selected display is no longer available.")?;
             let options = xcap::VideoRecorderOptions::default()
-                .fps(FPS)
+                .fps(fps)
                 .captures_cursor(show_pointer && platform::RECORDER_DRAWS_POINTER)
                 .excludes_own_windows(true);
             let (recorder, frames) = monitor
@@ -533,14 +569,20 @@ fn begin(
                 }
             }
         });
-        let result = encode(
-            file,
-            (first, first_pointer),
-            receiver,
-            &stopping,
-            started,
-            source,
-        );
+        let result = match output {
+            Output::Gif(file) => encode(
+                file,
+                (first, first_pointer),
+                receiver,
+                &stopping,
+                started,
+                source,
+            )
+            .map(Take::Gif),
+            Output::Project(capture) => {
+                capture.screen(first, first_pointer, receiver, &stopping, source)
+            }
+        };
         stopping.store(true, Ordering::Release);
         let read_result = reader
             .join()
@@ -824,7 +866,7 @@ pub async fn video_reveal(window: WebviewWindow) -> Result<(), String> {
     reveal(&path)
 }
 #[cfg(windows)]
-fn reveal(path: &Path) -> Result<(), String> {
+pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     std::process::Command::new("explorer")
         .raw_arg(format!("/select,\"{}\"", path.display()))
@@ -833,7 +875,7 @@ fn reveal(path: &Path) -> Result<(), String> {
     Ok(())
 }
 #[cfg(target_os = "macos")]
-fn reveal(path: &Path) -> Result<(), String> {
+pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     std::process::Command::new("open")
         .arg("-R")
         .arg(path)

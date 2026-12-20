@@ -14,7 +14,7 @@
       "transparent": true
     }],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:; media-src track: http://track.localhost"
     }
   },
   "bundle": {

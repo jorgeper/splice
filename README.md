@@ -1,6 +1,6 @@
 # Splice
 
-Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image. It also records selected screen regions as animated GIFs.
+Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image. It also records quick GIFs and editable video projects.
 
 [GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Newest release (v0.3.0-alpha.1)](https://github.com/jorgeper/splice/releases/tag/v0.3.0-alpha.1) · [Latest stable release (v0.2.0)](https://github.com/jorgeper/splice/releases/tag/v0.2.0)
 
@@ -65,15 +65,29 @@ cargo run --locked
 4. Choose **Stop**, press the shortcut again, or choose **Stop recording** from the menu. The recording opens in its own window, like a screenshot opens in the editor.
 5. Play or pause it with the button in the toolbar, the one on the recording, or Space. **Save GIF** (Command/Ctrl + S) saves it, and **Show in folder** then shows the file. **Copy GIF** (Command/Ctrl + C) puts the GIF file on the clipboard and goes back to the previous app, ready to paste into a chat or an email. Closing the window throws away a recording that was not saved.
 
-When **Save every screenshot automatically** is on, each recording is saved to the screenshot folder as soon as it stops. Recordings have no sound and no editing yet. They aim for 10 frames per second, and an area larger than 1280 pixels on its longest side is scaled down to fit. Screenshot shortcuts wait while a recording runs, so their overlay cannot end up in it.
+When **Save every screenshot automatically** is on, each GIF is saved to the screenshot folder as soon as it stops. GIFs are silent and not editable. They aim for 10 frames per second, and an area larger than 1280 pixels on its longest side is scaled down to fit. Screenshot shortcuts wait while a recording runs, so their overlay cannot end up in it.
 
 macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or pick another shortcut in Settings.
+
+### Record and edit video
+
+Build from source as above. Video recording and export use **FFmpeg** (not bundled). Install a build with libx264 and AAC, plus libvpx-vp9 and libopus for WebM. On Windows use `winget install Gyan.FFmpeg` and on Mac use `brew install ffmpeg`. Check `ffmpeg -version` in a new terminal and restart Splice. Screenshots and GIFs need no FFmpeg.
+
+1. Choose **Record video project…** in the tray or menu bar. The default is the entire display under the pointer. Drag to select a region, or choose an open window in **Capture**. You can also use the recording shortcut and switch **GIF** to **Video project**. Window capture follows that window, without the pointer; keep it open, unminimized and the same size during the take.
+2. The microphone and webcam start **Off**. Choose either or both, allow camera and microphone access if prompted and click **Record**. The microphone records the chosen input, not system playback. Stop with the recording bar, shortcut or menu.
+3. In the editor, **Space** plays or pauses; drag the playhead or step with the arrow keys. Mark **In** and **Out** (I and O), then **Delete range** or **Keep range**. Or **Split** (S), click a clip and **Delete clip**. Cuts affect all tracks together. Undo and redo with the buttons or Command/Ctrl + Z and Command/Ctrl + Shift + Z.
+4. Mute audio or hide the webcam for the selected clip. Drag the webcam in the preview or pick a corner and use the size slider. Placement applies to the whole project.
+5. **Export…** writes a separate MP4 (H.264/AAC) or WebM (VP9/Opus). **Show project** reveals the editable file. Use **Open video project…** from the tray or menu bar and choose `project.splice` to edit and export again.
+
+Every take creates a dated folder in the screenshot folder, even if automatic screenshot saving is off. Keep `project.splice`, `screen.mp4` and any `camera.mp4` and `audio.m4a` together. Edits save automatically; undo history is per session. **The source recordings still include material you cut, muted or hid.** Share the export, not the project folder. Video uses a 20 fps timeline and supports up to 256 clips.
 
 ## Build the installers
 
 Pushing a version tag runs the `release` workflow, which builds the Windows installer and the Mac disk image and attaches them to that tag's GitHub release. Run the workflow by hand from the Actions tab to build both without releasing anything. To build the Windows installer locally, run `bunx @tauri-apps/cli@2 build --bundles nsis`; it is written to `target/release/bundle/nsis`.
 
 ## Verify a build
+
+For video, run `bun test scripts/timeline.test.js` and, with FFmpeg and FFprobe installed, `cargo test --locked -- --include-ignored`. The media tests generate synthetic tracks, check cuts, audio and webcam visibility and render both export formats without accessing a camera or microphone.
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`. The crop test compares every exported pixel against a synthetic source. The capture backend uses ScreenCaptureKit on macOS and Windows.Graphics.Capture on Windows via xcap.
 

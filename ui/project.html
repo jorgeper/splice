@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice — Video project</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="project.css">
+</head>
+<body>
+<header>
+  <button class="t-btn quiet small" id="folder">Show project</button>
+  <button class="t-btn quiet small" id="save" title="Save project (Ctrl/Command S)">Save</button>
+  <button class="t-btn small" id="undo" title="Undo (Ctrl/Command Z)">Undo</button>
+  <button class="t-btn small" id="redo" title="Redo (Ctrl/Command Shift Z)">Redo</button>
+  <span class="spacer"></span>
+  <select class="t-select" id="format" aria-label="Export format">
+    <option value="mp4">MP4 · H.264</option><option value="webm">WebM · VP9</option>
+  </select>
+  <button class="t-btn primary" id="export">Export…</button>
+</header>
+<main>
+  <div id="picture">
+    <video id="screen" muted playsinline preload="auto" aria-label="Screen recording"></video>
+    <video id="camera" muted playsinline preload="auto" aria-label="Drag to move webcam" hidden></video>
+    <audio id="audio" preload="auto"></audio>
+  </div>
+</main>
+<section id="editor" aria-label="Video timeline">
+  <div class="row">
+    <button class="t-btn primary small" id="play" title="Play or pause (Space)">Play</button>
+    <output id="time"></output>
+    <span class="spacer"></span>
+    <button class="t-btn small" id="in" title="Mark in (I)">In</button>
+    <button class="t-btn small" id="out" title="Mark out (O)">Out</button>
+    <button class="t-btn small" id="keep">Keep range</button>
+    <button class="t-btn quiet small" id="clear">Clear</button>
+    <button class="t-btn small" id="split" title="Split at playhead (S)">Split</button>
+    <button class="t-btn small danger" id="delete">Delete clip</button>
+  </div>
+  <div id="timeline">
+    <input type="range" min="0" step="1" id="seek" aria-label="Playhead">
+    <div id="lanes"></div>
+    <div id="selection" hidden></div>
+    <div id="head"></div>
+  </div>
+  <div class="row">
+    <strong id="clip"></strong>
+    <label id="mic" hidden><input type="checkbox" id="mute"> Mute clip</label>
+    <label id="webcam" hidden><input type="checkbox" id="hide"> Hide webcam in clip</label>
+    <span class="spacer"></span>
+    <label id="position" hidden>Webcam
+      <select class="t-select" id="corner" aria-label="Webcam corner">
+        <option value="custom" disabled>Custom</option>
+        <option value="3,3">Top left</option><option value="97,3">Top right</option>
+        <option value="3,97">Bottom left</option><option value="97,97">Bottom right</option>
+      </select>
+      <input type="range" id="size" aria-label="Webcam size" min="10" max="75">
+    </label>
+  </div>
+</section>
+<footer><span id="status" role="status">Opening project…</span><output id="marks"></output></footer>
+<script type="module" src="project.js"></script>
+</body>
+</html>
