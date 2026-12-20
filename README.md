@@ -1,6 +1,6 @@
 # Splice
 
-Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image.
+Splice is a local, shortcut-driven screenshot prototype for Apple Silicon Macs and x64 Windows PCs. It freezes the display under the pointer, opens the selected region in an annotation editor, and copies or saves the finished image. It also records selected screen regions as animated GIFs.
 
 [GitHub Releases](https://github.com/jorgeper/splice/releases) · [All version tags](https://github.com/jorgeper/splice/tags) · [Newest release (v0.3.0-alpha.1)](https://github.com/jorgeper/splice/releases/tag/v0.3.0-alpha.1) · [Latest stable release (v0.2.0)](https://github.com/jorgeper/splice/releases/tag/v0.2.0)
 
@@ -34,19 +34,6 @@ To remove Splice, choose **Uninstall Splice…** from its menu. On Windows that 
 
 ## Try the prototype
 
-### Screen recording UI mocks
-
-In the `work/12-screen-recording` worktree, run `bun run prototype:recording`
-and open <http://127.0.0.1:4312/?variant=A>. Use the bottom arrows (or your
-keyboard's left/right arrows) to compare three throwaway concepts: a capture
-toolbar, a guided recorder, and a tray-first flow. Drag a region or choose
-**Use demo area**, then record, stop, preview, and save. All actions are
-simulated: no screen is recorded and no file is written. MP4 and GIF are
-design options, not an implemented promise to support both. This preview
-server is local-only and separate from the native app; stop it with Ctrl+C.
-
-### Native app
-
 To build Splice from source, install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.
 
 Build on macOS 14 or later with Rust and Xcode Command Line Tools, or on Windows 11 x64 with Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK, and WebView2. For local Mac testing with an Apple Development certificate, build the signed app with the Tauri 2 CLI and launch that bundle for every test. The macOS configuration automatically signs each bundle with Apple Development. Use the same development team and bundle identifier across builds so macOS can match the existing Screen Recording approval.
@@ -69,6 +56,26 @@ cargo run --locked
 5. Choose **Copy last image** from the menu to put the most recent screenshot back on the clipboard, with your annotations if you copied or saved it from the editor. **Open screenshot folder** opens the folder automatic saving writes to.
 6. Choose **Settings…** from the menu to change either capture shortcut, skip the editor and copy each capture straight to the clipboard, save every screenshot automatically, pick the screenshot folder (by default a Splice folder in Pictures), or open Splice at login. Changes apply at once.
 7. Choose **Quit Splice** from the menu to exit, or **Uninstall Splice…** to remove it.
+
+### Record a short GIF
+
+Choose **Record region…** from the Splice tray or menu-bar icon. Drag the
+area you want to record, then choose **Record** in the capture toolbar.
+**Reselect** changes the area; **Cancel** or Escape cancels before recording.
+The desktop is live again once recording starts. A small timer and
+**Stop recording** control stay visible but are excluded from the clip.
+
+Choose **Stop recording** to open a looping preview, then **Save GIF…** to
+choose a file, or **Discard** to throw it away. Canceling the save dialog
+keeps the clip available. Closing the preview discards the unsaved clip.
+There is no editing, audio, or MP4 export in this first version.
+GIFs target 10 frames per second; large selections are scaled to at most
+1280 pixels on their longest edge, preserving aspect ratio. GIF compression
+may reduce the frame rate; playback preserves the time between captured
+frames. Frames are encoded to a temporary local file while recording, which
+is removed when the clip is discarded or Splice exits normally.
+Screenshot shortcuts still work as before; they are temporarily ignored
+while a recording is active so capture overlays cannot end up in the clip.
 
 macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or pick another shortcut in Settings.
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice - Recording</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="recording.css">
+</head>
+<body>
+  <main>
+    <p id="problem" class="t-banner danger" role="alert" hidden></p>
+    <section id="controls">
+      <div><span class="red-dot"></span><strong id="phase">Starting recording...</strong><span id="timer">00:00</span></div>
+      <button id="stop" class="t-btn" type="button" disabled>Stop recording</button>
+      <small>GIF &middot; No audio</small>
+    </section>
+    <section id="review" hidden>
+      <p class="eyebrow">SPLICE / RECORDING COMPLETE</p>
+      <h1>Your clip is ready</h1>
+      <p id="details"></p>
+      <div class="preview"><img id="clip" alt="Your recorded screen region"></div>
+      <div class="actions"><button id="discard" class="t-btn quiet" type="button">Discard</button><button id="save" class="t-btn primary" type="button">Save GIF...</button></div>
+      <p id="saved" role="status" hidden></p>
+    </section>
+    <button id="dismiss" class="t-btn" type="button" hidden>Close</button>
+  </main>
+  <script src="recording.js"></script>
+</body>
+</html>

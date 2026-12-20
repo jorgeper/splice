@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Added
+
+- Record a screen region as a short animated GIF from the Splice tray menu. Select an area, start and stop with compact controls, then preview and save the clip without opening an editor.
+
 ## 0.3.0-alpha.2 - 2026-12-06
 
 ### Changed

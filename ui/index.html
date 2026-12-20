@@ -2,4 +2,15 @@
 <html lang="en"><meta charset="utf-8"><title>Splice</title>
 <link rel="stylesheet" href="capture.css">
 <body><img id="frame" alt="" draggable="false"><div id="selection" hidden></div>
+<div id="recording-hint" hidden>Drag the area you want to record</div>
+<div id="recording-toolbar" hidden>
+  <div class="capture-modes" aria-label="Capture mode">
+    <button id="screenshot-mode" type="button" aria-pressed="false">Screenshot</button>
+    <button id="recording-mode" type="button" aria-pressed="true">Record</button>
+  </div>
+  <span id="recording-details">GIF &middot; 10 fps &middot; No audio</span>
+  <button id="start-recording" type="button" disabled>Record</button>
+  <button id="reselect" type="button" hidden>Reselect</button>
+  <button id="cancel-recording" type="button">Cancel</button>
+</div>
 <script src="capture.js"></script></body></html>

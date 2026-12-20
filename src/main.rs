@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod editor;
 mod platform;
+mod recording;
 mod settings;
 mod uninstall;
 mod welcome;
@@ -32,6 +33,7 @@ struct Bounds {
 struct Shot {
     image: RgbaImage,
     bounds: Bounds,
+    monitor_id: u32,
     focus: Option<platform::Focus>,
 }
 type Session = Mutex<Option<Shot>>;
@@ -79,6 +81,7 @@ fn take_frame() -> Result<Shot, String> {
     Ok(Shot {
         image,
         bounds,
+        monitor_id: monitor.id().map_err(error)?,
         focus,
     })
 }
@@ -180,7 +183,7 @@ async fn reveal(window: WebviewWindow, session: State<'_, Session>) -> Result<()
         .map_err(error)?
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, Copy, serde::Deserialize)]
 struct Region {
     x: u32,
     y: u32,
@@ -248,13 +251,35 @@ fn reset_capture_item(app: &AppHandle) {
     let _ = app;
 }
 fn start(app: &AppHandle) {
+    if recording::capturing(app) {
+        return;
+    }
     reset_capture_item(app);
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.eval("window.startCapture?.()");
     }
 }
+fn start_recording(app: &AppHandle) {
+    if recording::busy(app) {
+        if let Some(window) = app.get_webview_window("recording")
+            && let Err(e) = window.show().and_then(|_| window.set_focus())
+        {
+            alert(app, error(e));
+        }
+        return;
+    }
+    reset_capture_item(app);
+    if let Some(window) = app.get_webview_window("capture")
+        && let Err(e) = window.eval("window.startCapture?.('recording')")
+    {
+        alert(app, error(e));
+    }
+}
 /// Captures the whole display under the pointer, with no region to drag.
 fn capture_screen(app: &AppHandle) {
+    if recording::capturing(app) {
+        return;
+    }
     reset_capture_item(app);
     // A region selection on screen would end up in the image.
     let selecting = app
@@ -275,6 +300,7 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "capture" => start(app),
         "screen" => capture_screen(app),
+        "record" => start_recording(app),
         "copy-last" => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -303,6 +329,7 @@ fn main() {
         .manage(Session::default())
         .manage(editor::Editors::default())
         .manage(Last::default())
+        .manage(recording::Store::default())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_autostart::init(
@@ -315,6 +342,12 @@ fn main() {
             finish,
             report,
             report_capture,
+            recording::recording_start,
+            recording::recording_status,
+            recording::recording_stop,
+            recording::recording_image,
+            recording::recording_save,
+            recording::recording_discard,
             editor::editor_image,
             editor::export_image,
             settings::settings_read,
@@ -339,6 +372,7 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .item(&capture)
                 .text("screen", "Capture entire screen")
+                .text("record", "Record region…")
                 .separator()
                 .item(&copy_last)
                 .text("folder", "Open screenshot folder")
@@ -370,8 +404,13 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("Splice could not start");
+        .build(tauri::generate_context!())
+        .expect("Splice could not start")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                recording::shutdown(app);
+            }
+        });
 }
 
 #[cfg(test)]

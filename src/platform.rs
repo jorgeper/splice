@@ -45,6 +45,10 @@ mod native {
         native.setFrame_display(rect, true);
         Ok(())
     }
+    pub fn exclude_recording(_window: &tauri::WebviewWindow) -> Result<(), String> {
+        // ScreenCaptureKit's recorder excludes this process's windows.
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -84,6 +88,16 @@ mod native {
         // Moving to another monitor may resize the window during WM_DPICHANGED.
         if place() == 0 || place() == 0 {
             return Err(std::io::Error::last_os_error().to_string());
+        }
+        Ok(())
+    }
+    pub fn exclude_recording(window: &tauri::WebviewWindow) -> Result<(), String> {
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
+        if unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } == 0 {
+            return Err(format!(
+                "Could not exclude recording controls from the clip: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         Ok(())
     }
