@@ -51,7 +51,7 @@ mod native {
     }
     /// ScreenCaptureKit draws the pointer into recordings itself.
     #[derive(Default)]
-    pub struct PointerSampler;
+    pub struct PointerSampler {}
     impl PointerSampler {
         pub fn sample(&mut self) -> Option<crate::recording::Pointer> {
             None

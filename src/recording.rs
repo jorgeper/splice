@@ -388,6 +388,8 @@ impl Pointer {
 /// Rebuilds a cursor's transparency from two drawings of it, one on black and
 /// one on white, both BGRA. Pixels that invert what is under them (the text
 /// cursor's) come out black, which reads on the light pages most apps show.
+/// Only Windows needs it: on a Mac the recorder draws the pointer.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn pointer_from_backgrounds(
     width: u32,
     height: u32,

@@ -4,8 +4,6 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
-## 0.3.0-alpha.3 - 2026-12-19
-
 ### Added
 
 - Record part of the screen as an animated GIF. Press Command/Ctrl + Option/Alt + Shift + R (you can change it in Settings) or choose Record region… in the Splice menu, drag over the area, and choose Record. The mouse pointer shows in the recording unless you switch it off on that bar or in Settings. Stop with the small bar beside the area, the same shortcut, or the menu. The recording opens in a window like the screenshot editor, where you can play it, save it, show it in its folder, or copy it to paste into a chat.
