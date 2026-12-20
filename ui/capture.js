@@ -1,14 +1,16 @@
 const { invoke } = window.__TAURI__.core;
 const image = document.querySelector("#frame");
 const box = document.querySelector("#selection");
-const toolbar = document.querySelector("#recording-toolbar");
 const hint = document.querySelector("#recording-hint");
+const toolbar = document.querySelector("#recording-toolbar");
+const size = document.querySelector("#recording-size");
 const record = document.querySelector("#start-recording");
-const reselect = document.querySelector("#reselect");
+// idle, loading, selecting, ready (an area to record is chosen), finishing
 let phase = "idle";
+// "screenshot" finishes on release; "recording" asks before it starts.
 let mode = "screenshot";
-let selectedRegion;
 let anchor;
+let chosen;
 let frameUrl;
 
 function point(event) {
@@ -23,12 +25,10 @@ function clear() {
   if (frameUrl) URL.revokeObjectURL(frameUrl);
   frameUrl = undefined;
   anchor = undefined;
+  chosen = undefined;
   box.hidden = true;
-  toolbar.hidden = true;
   hint.hidden = true;
-  selectedRegion = undefined;
-  record.disabled = true;
-  reselect.hidden = true;
+  toolbar.hidden = true;
   phase = "idle";
 }
 
@@ -56,24 +56,49 @@ window.startCapture = async (captureMode = "screenshot") => {
     image.src = frameUrl;
     await image.decode();
     window.getSelection()?.removeAllRanges();
+    hint.hidden = mode !== "recording";
     await invoke("reveal");
     phase = "selecting";
-    toolbar.hidden = mode !== "recording";
-    hint.hidden = mode !== "recording";
-    document.querySelector("#screenshot-mode").setAttribute("aria-pressed", String(mode === "screenshot"));
-    document.querySelector("#recording-mode").setAttribute("aria-pressed", String(mode === "recording"));
   } catch (reason) {
     await invoke("finish", { region: null }).finally(clear);
     await invoke(reportingCommand, { message: String(reason) });
   }
 };
 
+// Beside the selection: centred below it, above it when there is no room, or inside its bottom edge.
+function placeToolbar() {
+  const area = box.getBoundingClientRect();
+  toolbar.hidden = false;
+  const width = toolbar.offsetWidth;
+  const height = toolbar.offsetHeight;
+  const gap = 12;
+  const left = Math.max(gap, Math.min(area.left + (area.width - width) / 2, innerWidth - width - gap));
+  const top = area.bottom + gap + height <= innerHeight - gap ? area.bottom + gap
+    : area.top - gap - height >= gap ? area.top - gap - height
+    : Math.max(gap, area.bottom - gap - height);
+  toolbar.style.left = left + "px";
+  toolbar.style.top = top + "px";
+}
+
+async function startRecording() {
+  if (phase !== "ready" || !chosen) return;
+  phase = "finishing";
+  try {
+    await invoke("recording_start", { region: chosen });
+  } catch (reason) {
+    await invoke("report_capture", { message: String(reason) });
+  } finally {
+    clear();
+  }
+}
+
 document.addEventListener("pointerdown", event => {
-  if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || event.target.closest("#recording-toolbar")) return;
+  if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || toolbar.contains(event.target)) return;
   event.preventDefault();
+  // Dragging again chooses another area.
   phase = "selecting";
-  selectedRegion = undefined;
-  record.disabled = true;
+  chosen = undefined;
+  toolbar.hidden = true;
   anchor = point(event);
   document.body.setPointerCapture(event.pointerId);
 });
@@ -102,48 +127,27 @@ document.addEventListener("pointerup", event => {
   if (mode === "screenshot") {
     finish(region);
   } else if (region) {
-    selectedRegion = region;
+    chosen = region;
     phase = "ready";
-    record.disabled = false;
-    reselect.hidden = false;
-    hint.textContent = "Ready to record. The controls will not appear in your clip.";
+    hint.hidden = true;
+    size.textContent = `${width} × ${height}`;
+    placeToolbar();
+    record.focus();
   } else {
     box.hidden = true;
+    hint.hidden = false;
   }
 });
-document.addEventListener("pointercancel", () => finish());
+document.addEventListener("pointercancel", () => {
+  if (phase === "selecting") finish();
+});
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") finish();
+  else if (event.key === "Enter" && phase === "ready") {
+    event.preventDefault();
+    startRecording();
+  }
 });
 document.addEventListener("contextmenu", event => event.preventDefault());
 document.querySelector("#cancel-recording").onclick = () => finish();
-reselect.onclick = () => {
-  if (phase !== "ready") return;
-  phase = "selecting";
-  box.hidden = true;
-  selectedRegion = undefined;
-  record.disabled = true;
-  reselect.hidden = true;
-  hint.textContent = "Drag the area you want to record";
-};
-document.querySelector("#screenshot-mode").onclick = () => {
-  if (phase !== "selecting" && phase !== "ready") return;
-  mode = "screenshot";
-  if (selectedRegion) finish(selectedRegion);
-  else {
-    toolbar.hidden = true;
-    hint.hidden = true;
-  }
-};
-record.onclick = async () => {
-  if (phase !== "ready" || !selectedRegion) return;
-  phase = "finishing";
-  record.disabled = true;
-  try {
-    await invoke("recording_start", { region: selectedRegion });
-  } catch (reason) {
-    await invoke("report_capture", { message: String(reason) });
-  } finally {
-    clear();
-  }
-};
+record.onclick = startRecording;

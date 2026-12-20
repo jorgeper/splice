@@ -10,31 +10,37 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 pub const DEFAULT_SHORTCUT: &str = "CommandOrControl+Alt+Shift+S";
 pub const DEFAULT_SCREEN_SHORTCUT: &str = "CommandOrControl+Alt+Shift+F";
+pub const DEFAULT_RECORD_SHORTCUT: &str = "CommandOrControl+Alt+Shift+R";
 
 /// What a global shortcut starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Action {
     Region,
     Screen,
+    Record,
 }
 impl Action {
-    const ALL: [Action; 2] = [Action::Region, Action::Screen];
+    const ALL: [Action; 3] = [Action::Region, Action::Screen, Action::Record];
     fn shortcut(self, settings: &Settings) -> &str {
         match self {
             Action::Region => &settings.shortcut,
             Action::Screen => &settings.screen_shortcut,
+            Action::Record => &settings.record_shortcut,
         }
     }
     fn name(self) -> &'static str {
         match self {
             Action::Region => "region capture",
             Action::Screen => "full-screen capture",
+            Action::Record => "recording",
         }
     }
     fn run(self, app: &AppHandle) {
         match self {
             Action::Region => super::start(app),
             Action::Screen => super::capture_screen(app),
+            // The same shortcut stops the recording it started.
+            Action::Record => super::toggle_recording(app),
         }
     }
 }
@@ -53,6 +59,8 @@ pub struct Settings {
     /// Starts a region capture. The name predates the full-screen shortcut.
     pub shortcut: String,
     pub screen_shortcut: String,
+    /// Starts choosing an area to record, and stops a running recording.
+    pub record_shortcut: String,
     /// `None` uses the Splice folder inside the user's Pictures folder.
     pub save_folder: Option<PathBuf>,
     pub auto_save: bool,
@@ -65,6 +73,7 @@ impl Default for Settings {
         Self {
             shortcut: DEFAULT_SHORTCUT.into(),
             screen_shortcut: DEFAULT_SCREEN_SHORTCUT.into(),
+            record_shortcut: DEFAULT_RECORD_SHORTCUT.into(),
             save_folder: None,
             auto_save: false,
             after_capture: AfterCapture::Edit,
@@ -81,6 +90,9 @@ fn parse(bytes: &[u8]) -> Settings {
     }
     if settings.screen_shortcut.trim().is_empty() {
         settings.screen_shortcut = DEFAULT_SCREEN_SHORTCUT.into();
+    }
+    if settings.record_shortcut.trim().is_empty() {
+        settings.record_shortcut = DEFAULT_RECORD_SHORTCUT.into();
     }
     if settings
         .save_folder
@@ -177,8 +189,14 @@ fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
     // A Settings window opened before the walkthrough ended still holds the
     // old value, and must not bring the walkthrough back.
     next.welcomed |= current.welcomed;
-    if same_keys(&next.shortcut, &next.screen_shortcut) {
-        return Err("Region and full-screen capture need different shortcuts.".into());
+    let keys = Action::ALL.map(|action| action.shortcut(&next).to_string());
+    for (i, a) in keys.iter().enumerate() {
+        if keys[i + 1..].iter().any(|b| same_keys(a, b)) {
+            return Err(
+                "Capture region, Capture entire screen and Record region each need their own shortcut."
+                    .into(),
+            );
+        }
     }
     let changed: Vec<Action> = Action::ALL
         .into_iter()
@@ -216,16 +234,25 @@ pub fn file_name() -> String {
         .format("Splice %Y-%m-%d at %H.%M.%S.png")
         .to_string()
 }
+pub fn recording_name() -> String {
+    chrono::Local::now()
+        .format("Splice %Y-%m-%d at %H.%M.%S.gif")
+        .to_string()
+}
 
 /// Two captures in the same second must not overwrite one another.
-fn unused_path(folder: &Path, name: &str) -> PathBuf {
+pub fn unused_path(folder: &Path, name: &str) -> PathBuf {
     let path = folder.join(name);
     if !path.exists() {
         return path;
     }
-    let stem = name.strip_suffix(".png").unwrap_or(name);
+    let (stem, extension) = name
+        .rsplit_once('.')
+        .map_or((name, String::new()), |(stem, extension)| {
+            (stem, format!(".{extension}"))
+        });
     (2..)
-        .map(|n| folder.join(format!("{stem} ({n}).png")))
+        .map(|n| folder.join(format!("{stem} ({n}){extension}")))
         .find(|candidate| !candidate.exists())
         .unwrap()
 }
@@ -287,6 +314,7 @@ pub struct View {
     folder: String,
     region_active: bool,
     screen_active: bool,
+    record_active: bool,
     launch_at_login: bool,
     mac: bool,
     /// Whether the system lets Splice see the screen. Only macOS asks.
@@ -301,6 +329,7 @@ fn view(app: &AppHandle) -> View {
         folder: folder(app).display().to_string(),
         region_active: bound.contains_key(&Action::Region),
         screen_active: bound.contains_key(&Action::Screen),
+        record_active: bound.contains_key(&Action::Record),
         launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
         mac: cfg!(target_os = "macos"),
         recording_allowed: recording_allowed(),
@@ -424,7 +453,7 @@ mod tests {
         );
         assert_eq!(parse(b"not json"), Settings::default());
         assert_eq!(
-            parse(br#"{"shortcut":" ","screenShortcut":"","saveFolder":""}"#),
+            parse(br#"{"shortcut":" ","screenShortcut":"","recordShortcut":"","saveFolder":""}"#),
             Settings::default()
         );
     }
@@ -434,6 +463,7 @@ mod tests {
         let settings = Settings {
             shortcut: "Control+Shift+Digit4".into(),
             screen_shortcut: "Control+Shift+Digit3".into(),
+            record_shortcut: "Control+Shift+Digit5".into(),
             save_folder: Some("shots".into()),
             auto_save: true,
             after_capture: AfterCapture::Copy,
@@ -447,6 +477,8 @@ mod tests {
         assert!(same_keys("Alt+Shift+KeyS", "shift+alt+s"));
         assert!(!same_keys("Alt+Shift+KeyS", "Alt+Shift+KeyF"));
         assert!(!same_keys(DEFAULT_SHORTCUT, DEFAULT_SCREEN_SHORTCUT));
+        assert!(!same_keys(DEFAULT_RECORD_SHORTCUT, DEFAULT_SHORTCUT));
+        assert!(!same_keys(DEFAULT_RECORD_SHORTCUT, DEFAULT_SCREEN_SHORTCUT));
     }
 
     #[test]
@@ -462,6 +494,11 @@ mod tests {
         assert_eq!(
             unused_path(&folder, "Splice shot.png"),
             folder.join("Splice shot (3).png")
+        );
+        std::fs::write(folder.join("Splice clip.gif"), b"1").unwrap();
+        assert_eq!(
+            unused_path(&folder, "Splice clip.gif"),
+            folder.join("Splice clip (2).gif")
         );
         std::fs::remove_dir_all(&folder).unwrap();
     }

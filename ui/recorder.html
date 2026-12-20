@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice — Recording</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="recorder.css">
+</head>
+<body>
+<main class="recorder" role="toolbar" aria-label="Recording">
+  <span class="t-dot danger live" aria-hidden="true"></span>
+  <span id="timer" role="timer">Starting…</span>
+  <button type="button" class="t-btn small danger" id="stop" disabled title="Stop recording"><svg class="stop-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg>Stop</button>
+</main>
+<script src="recorder.js"></script>
+</body>
+</html>

@@ -50,6 +50,17 @@ struct Menu {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     capture: MenuItem<Wry>,
     copy_last: MenuItem<Wry>,
+    /// Record region…, or Stop recording while one runs.
+    record: MenuItem<Wry>,
+}
+fn set_record_item(app: &AppHandle, recording: bool) {
+    if let Some(menu) = app.try_state::<Menu>() {
+        let _ = menu.record.set_text(if recording {
+            "Stop recording"
+        } else {
+            "Record region…"
+        });
+    }
 }
 
 fn take_frame() -> Result<Shot, String> {
@@ -259,13 +270,13 @@ fn start(app: &AppHandle) {
         let _ = window.eval("window.startCapture?.()");
     }
 }
-fn start_recording(app: &AppHandle) {
-    if recording::busy(app) {
-        if let Some(window) = app.get_webview_window("recording")
-            && let Err(e) = window.show().and_then(|_| window.set_focus())
-        {
-            alert(app, error(e));
-        }
+/// Starts choosing an area to record, or stops the recording that runs.
+fn toggle_recording(app: &AppHandle) {
+    if recording::active(app) {
+        recording::stop(app);
+        return;
+    }
+    if recording::capturing(app) {
         return;
     }
     reset_capture_item(app);
@@ -300,7 +311,7 @@ fn on_menu(app: &AppHandle, id: &str) {
     match id {
         "capture" => start(app),
         "screen" => capture_screen(app),
-        "record" => start_recording(app),
+        "record" => toggle_recording(app),
         "copy-last" => {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -345,9 +356,11 @@ fn main() {
             recording::recording_start,
             recording::recording_status,
             recording::recording_stop,
-            recording::recording_image,
-            recording::recording_save,
-            recording::recording_discard,
+            recording::video_info,
+            recording::video_bytes,
+            recording::video_save,
+            recording::video_copy,
+            recording::video_reveal,
             editor::editor_image,
             editor::export_image,
             settings::settings_read,
@@ -369,10 +382,11 @@ fn main() {
             let capture = MenuItem::with_id(app, "capture", "Capture region", true, None::<&str>)?;
             let copy_last =
                 MenuItem::with_id(app, "copy-last", "Copy last image", false, None::<&str>)?;
+            let record = MenuItem::with_id(app, "record", "Record region…", true, None::<&str>)?;
             let menu = MenuBuilder::new(app)
                 .item(&capture)
                 .text("screen", "Capture entire screen")
-                .text("record", "Record region…")
+                .item(&record)
                 .separator()
                 .item(&copy_last)
                 .text("folder", "Open screenshot folder")
@@ -382,7 +396,11 @@ fn main() {
                 .separator()
                 .text("quit", "Quit Splice")
                 .build()?;
-            app.manage(Menu { capture, copy_last });
+            app.manage(Menu {
+                capture,
+                copy_last,
+                record,
+            });
             TrayIconBuilder::new()
                 .icon(tauri::include_image!("icons/tray.png"))
                 .tooltip("Splice")

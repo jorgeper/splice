@@ -1,0 +1,12 @@
+html, body { height: 100%; overflow: hidden; }
+body { min-height: 0; background: var(--t-elevated); cursor: default; -webkit-user-select: none; user-select: none; }
+.recorder {
+  display: flex;
+  align-items: center;
+  gap: var(--t-2);
+  height: 100%;
+  padding-inline: var(--t-4) var(--t-2);
+}
+#timer { font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#stop { margin-inline-start: auto; }
+.stop-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }

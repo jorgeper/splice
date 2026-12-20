@@ -3,7 +3,8 @@ const $ = selector => document.querySelector(selector);
 // Each recordable shortcut: its default and the flag that says the system gave it to Splice.
 const shortcuts = {
   shortcut: { fallback: "CommandOrControl+Alt+Shift+S", active: "regionActive" },
-  screenShortcut: { fallback: "CommandOrControl+Alt+Shift+F", active: "screenActive" }
+  screenShortcut: { fallback: "CommandOrControl+Alt+Shift+F", active: "screenActive" },
+  recordShortcut: { fallback: "CommandOrControl+Alt+Shift+R", active: "recordActive" }
 };
 let state;
 // The key of the shortcut being recorded, or null.

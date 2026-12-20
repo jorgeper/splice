@@ -1,15 +1,39 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; cursor: crosshair; -webkit-user-select: none; user-select: none; touch-action: none; }
+html, body { margin: 0; width: 100%; height: 100%; min-height: 0; overflow: hidden; cursor: crosshair; background: transparent; -webkit-user-select: none; user-select: none; touch-action: none; }
 #frame { width: 100%; height: 100%; display: block; pointer-events: none; }
 #selection { position: absolute; outline: 1px solid white; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 34%); pointer-events: none; }
-[hidden] { display: none !important; }
-#recording-hint { position: fixed; top: 22px; left: 50%; transform: translateX(-50%); padding: 10px 18px; border-radius: 22px; color: white; background: #20332de8; font: 13px system-ui; pointer-events: none; }
-#recording-toolbar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 9px; max-width: calc(100vw - 28px); width: max-content; padding: 10px; border: 1px solid #dce2d6; border-radius: 12px; background: #fffffff5; box-shadow: 0 8px 25px #192b2525; cursor: default; font: 12px system-ui; }
-#recording-toolbar button { padding: 9px 12px; border: 1px solid #d7ded3; border-radius: 7px; background: white; color: #263b2d; font: inherit; cursor: pointer; }
-#recording-toolbar button:focus-visible { outline: 3px solid #25806a; outline-offset: 2px; }
-#recording-toolbar button:disabled { opacity: .4; cursor: default; }
-#recording-toolbar #start-recording { background: #b53e37; color: white; border-color: #b53e37; }
-.capture-modes { display: flex; gap: 3px; padding: 3px; border-radius: 7px; background: #eef1eb; }
-#recording-toolbar .capture-modes button { border: 0; background: transparent; }
-#recording-toolbar .capture-modes button[aria-pressed="true"] { background: white; box-shadow: 0 1px 4px #0001; }
-#recording-details { color: #677462; }
+
+/* Choosing an area to record: the same frozen screen, with Splice's own controls on it. */
+.overlay-pill, .overlay-bar {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--t-hair);
+  border-radius: var(--t-r-pill);
+  background: var(--t-elevated);
+  color: var(--t-text);
+  box-shadow: var(--t-shadow);
+}
+.overlay-pill {
+  top: var(--t-5);
+  left: 50%;
+  transform: translateX(-50%);
+  gap: var(--t-2);
+  margin: 0;
+  padding: var(--t-2) var(--t-4);
+  font-size: var(--t-text-sm);
+  pointer-events: none;
+}
+.overlay-bar {
+  gap: var(--t-1);
+  padding: var(--t-1);
+  padding-inline-start: var(--t-4);
+  cursor: default;
+}
+#recording-size {
+  margin-inline-end: var(--t-2);
+  color: var(--t-muted);
+  font-size: var(--t-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.record-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }

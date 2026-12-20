@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Splice — Recording</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="editor.css"><link rel="stylesheet" href="video.css">
+</head>
+<body>
+<header class="t-bar solid" aria-label="Recording controls">
+  <div class="toolbar-row">
+  <div class="tool-group" role="group" aria-label="Playback">
+      <button type="button" class="t-btn icon quiet" id="play" disabled aria-label="Play" title="Play (Space)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#play"></use></svg></button>
+  </div>
+  <div class="tool-group exports" role="group" aria-label="Export">
+      <button type="button" class="t-btn icon quiet" id="reveal" disabled aria-label="Show in folder" title="Show in folder (save the GIF first)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#folder-open"></use></svg></button>
+      <button type="button" class="t-btn icon quiet" id="save" disabled aria-label="Save GIF" title="Save GIF (⌘/Ctrl S)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#download"></use></svg></button>
+      <button type="button" class="t-btn icon primary" id="copy" disabled aria-label="Copy GIF" title="Copy GIF (⌘/Ctrl C)"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#copy"></use></svg></button>
+  </div>
+  </div>
+</header>
+<main id="stage" aria-label="Recording">
+  <canvas hidden></canvas>
+  <img id="animation" alt="" hidden>
+  <button type="button" class="t-btn icon primary" id="bigPlay" hidden aria-label="Play"><svg class="play-icon" aria-hidden="true"><use href="tofu/icons.svg#play"></use></svg></button>
+</main>
+<footer><span id="status" role="status">Opening recording…</span><output id="dimensions"></output></footer>
+<script src="video.js"></script>
+</body></html>

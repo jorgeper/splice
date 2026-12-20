@@ -1,16 +1,11 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Splice</title>
-<link rel="stylesheet" href="capture.css">
+<link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="capture.css">
 <body><img id="frame" alt="" draggable="false"><div id="selection" hidden></div>
-<div id="recording-hint" hidden>Drag the area you want to record</div>
-<div id="recording-toolbar" hidden>
-  <div class="capture-modes" aria-label="Capture mode">
-    <button id="screenshot-mode" type="button" aria-pressed="false">Screenshot</button>
-    <button id="recording-mode" type="button" aria-pressed="true">Record</button>
-  </div>
-  <span id="recording-details">GIF &middot; 10 fps &middot; No audio</span>
-  <button id="start-recording" type="button" disabled>Record</button>
-  <button id="reselect" type="button" hidden>Reselect</button>
-  <button id="cancel-recording" type="button">Cancel</button>
+<p id="recording-hint" class="overlay-pill" hidden><span class="t-dot danger" aria-hidden="true"></span>Drag over the area to record · Esc cancels</p>
+<div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
+  <output id="recording-size" title="Drag again to choose another area"></output>
+  <button type="button" class="t-btn quiet" id="cancel-recording">Cancel</button>
+  <button type="button" class="t-btn danger" id="start-recording" title="Record (Enter)"><svg class="record-icon" aria-hidden="true"><use href="tofu/icons.svg#circle"></use></svg>Record</button>
 </div>
 <script src="capture.js"></script></body></html>

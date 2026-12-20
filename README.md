@@ -54,28 +54,18 @@ cargo run --locked
 3. Drag either direction and release to open a separate editor for the selection. Escape or a zero-size selection cancels. Add arrows, rectangles, pen strokes, highlights, text, numbered markers, or solid redactions. A drawing tool always draws, even on top of an existing mark. The mark you just drew stays selected, so you can drag its handles or restyle it. To select another mark, switch to the pointer tool (V) and click it. Drag the mark to move it, drag its handles to reshape it, and use the floating palette that opens automatically to edit its properties or stacking order. The arrow shape menu offers Tapered, Block, and Classic. The Brush menu gives a rectangle or an arrow the line of a pen brush: Ink, Calligraphy, Fountain pen, or Pencil. Fineliner is the plain line. For a freehand arrow, draw with the pen and choose Single or Double in its Ends menu. Line makes a pen stroke dashed or dotted. Drag Width for a live preview. While drawing or moving a mark, drag through the palette to see the image underneath. Double-click text to rewrite it. Option/Alt-click selects a mark with any tool and cycles overlapping marks. Shift-drag with a drawing tool starts a new mark on top of a handle. Delete removes the selected mark. Crop trims the export. Undo and Redo work across all tools.
 4. Choose **Copy image** (Command/Ctrl + C) to return to the previous app and paste, or **Save PNG** (Command/Ctrl + S) to save a flattened image and keep editing. Closing the editor discards its edits.
 5. Choose **Copy last image** from the menu to put the most recent screenshot back on the clipboard, with your annotations if you copied or saved it from the editor. **Open screenshot folder** opens the folder automatic saving writes to.
-6. Choose **Settings…** from the menu to change either capture shortcut, skip the editor and copy each capture straight to the clipboard, save every screenshot automatically, pick the screenshot folder (by default a Splice folder in Pictures), or open Splice at login. Changes apply at once.
+6. Choose **Settings…** from the menu to change any capture shortcut, skip the editor and copy each capture straight to the clipboard, save every screenshot automatically, pick the screenshot folder (by default a Splice folder in Pictures), or open Splice at login. Changes apply at once.
 7. Choose **Quit Splice** from the menu to exit, or **Uninstall Splice…** to remove it.
 
 ### Record a short GIF
 
-Choose **Record region…** from the Splice tray or menu-bar icon. Drag the
-area you want to record, then choose **Record** in the capture toolbar.
-**Reselect** changes the area; **Cancel** or Escape cancels before recording.
-The desktop is live again once recording starts. A small timer and
-**Stop recording** control stay visible but are excluded from the clip.
+1. Press **Command + Option + Shift + R** on Mac or **Ctrl + Alt + Shift + R** on Windows, or choose **Record region…** from the Splice menu. The screen freezes as for a screenshot.
+2. Drag over the area to record. A bar beside it shows its size, with **Cancel** and **Record**. Drag again to choose another area. Escape cancels.
+3. Choose **Record** (or press Enter). The screen comes back to life, and a small bar beside the area shows a timer and **Stop**. The bar never appears in the recording.
+4. Choose **Stop**, press the shortcut again, or choose **Stop recording** from the menu. The recording opens in its own window, like a screenshot opens in the editor.
+5. Play or pause it with the button in the toolbar, the one on the recording, or Space. **Save GIF** (Command/Ctrl + S) saves it, and **Show in folder** then shows the file. **Copy GIF** (Command/Ctrl + C) puts the GIF file on the clipboard and goes back to the previous app, ready to paste into a chat or an email. Closing the window throws away a recording that was not saved.
 
-Choose **Stop recording** to open a looping preview, then **Save GIF…** to
-choose a file, or **Discard** to throw it away. Canceling the save dialog
-keeps the clip available. Closing the preview discards the unsaved clip.
-There is no editing, audio, or MP4 export in this first version.
-GIFs target 10 frames per second; large selections are scaled to at most
-1280 pixels on their longest edge, preserving aspect ratio. GIF compression
-may reduce the frame rate; playback preserves the time between captured
-frames. Frames are encoded to a temporary local file while recording, which
-is removed when the clip is discarded or Splice exits normally.
-Screenshot shortcuts still work as before; they are temporarily ignored
-while a recording is active so capture overlays cannot end up in the clip.
+When **Save every screenshot automatically** is on, each recording is saved to the screenshot folder as soon as it stops. Recordings have no sound and no editing yet. They aim for 10 frames per second, and an area larger than 1280 pixels on its longest side is scaled down to fit. Screenshot shortcuts wait while a recording runs, so their overlay cannot end up in it.
 
 macOS may ask for Screen Recording permission on the first capture. Grant Splice access in System Settings under Privacy & Security, then quit and reopen it. If another app owns the shortcut, capture from the menu or pick another shortcut in Settings.
 
