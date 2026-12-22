@@ -25,7 +25,9 @@ mod overview;
 #[cfg(test)]
 mod tests;
 
-pub const FPS: u32 = 20;
+pub fn supported_fps(fps: u32) -> bool {
+    matches!(fps, 20 | 30 | 60)
+}
 pub const SCREEN: &str = "screen.mp4";
 pub const CAMERA: &str = "camera.mp4";
 pub const AUDIO: &str = "audio.m4a";
@@ -163,6 +165,7 @@ impl Project {
     pub fn create(
         folder: &Path,
         frames: u32,
+        fps: u32,
         size: (u32, u32),
         camera: bool,
         audio: bool,
@@ -171,7 +174,7 @@ impl Project {
         let project = Self {
             version: 1,
             frames,
-            fps: FPS,
+            fps,
             width: size.0,
             height: size.1,
             camera,
@@ -196,7 +199,7 @@ impl Project {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.version != 1 || self.fps != FPS {
+        if self.version != 1 || !supported_fps(self.fps) {
             return Err("Unsupported Splice project version or frame rate.".into());
         }
         let edit = &self.edit;

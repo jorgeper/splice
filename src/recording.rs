@@ -421,6 +421,12 @@ fn cut(frame: xcap::Frame, source: Source) -> Result<RgbaImage, String> {
     }
     let image = RgbaImage::from_raw(frame.width, frame.height, frame.raw)
         .ok_or("Invalid recording frame")?;
+    if source.region.x == 0
+        && source.region.y == 0
+        && (source.region.width, source.region.height) == source.dimensions
+    {
+        return Ok(image);
+    }
     crop(&image, source.region)
 }
 /// A frame as it goes into the GIF: the area, the pointer drawn on it, and
@@ -536,9 +542,9 @@ fn begin(
         {
             return capture.window(id, &stopping, ready_sender);
         }
-        let fps = match output {
+        let fps = match &output {
             Output::Gif(_) => FPS,
-            Output::Project(_) => super::project::FPS,
+            Output::Project(capture) => capture.options.fps,
         };
         let mut pointers = platform::PointerSampler::default();
         // Native capture objects (including macOS Objective-C objects) stay
@@ -603,7 +609,7 @@ fn begin(
             let mut waiting: Option<xcap::Frame> = None;
             let mut drawn = first_pointer_key;
             while !reading.load(Ordering::Acquire) {
-                match frames.recv_timeout(Duration::from_millis(100)) {
+                match frames.recv_timeout(Duration::from_secs_f64(1. / f64::from(fps))) {
                     Ok(mut frame) => {
                         while let Ok(newer) = frames.try_recv() {
                             frame = newer;

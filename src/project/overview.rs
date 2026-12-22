@@ -1,4 +1,4 @@
-use super::{AUDIO, CAMERA, FPS, Project, SCREEN, ffmpeg, unavailable};
+use super::{AUDIO, CAMERA, Project, SCREEN, ffmpeg, unavailable};
 use std::path::Path;
 
 // One bounded image per source. The editor samples these again after cuts,
@@ -6,7 +6,7 @@ use std::path::Path;
 pub(super) fn render(project: &Project, path: &Path, track: &str) -> Result<Vec<u8>, String> {
     let (name, filter) = match track {
         "audio" if project.audio => {
-            let samples = u64::from(project.frames) * u64::from(48000 / FPS);
+            let samples = u64::from(project.frames) * u64::from(48000 / project.fps);
             (
                 AUDIO,
                 format!(

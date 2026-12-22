@@ -1,7 +1,7 @@
 use super::{Captured, Pointer, Source, Take, cut, draw_pointer};
 use crate::{
     error,
-    project::{self, AUDIO, CAMERA, FPS, Project, SCREEN, ffmpeg, unavailable},
+    project::{self, AUDIO, CAMERA, Project, SCREEN, ffmpeg, unavailable},
 };
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,7 @@ pub mod preview;
 #[derive(Deserialize)]
 pub struct Options {
     pub(super) window: Option<u32>,
+    pub(super) fps: u32,
     camera: Option<String>,
     audio: Option<String>,
     #[serde(default)]
@@ -152,6 +153,9 @@ pub(super) struct Capture {
 
 impl Capture {
     pub(super) fn new(root: PathBuf, options: Options) -> Result<Self, String> {
+        if !project::supported_fps(options.fps) {
+            return Err("Choose a supported frame rate.".into());
+        }
         fs::create_dir_all(&root).map_err(error)?;
         let name = jiff::ZonedDateTime::now()
             .strftime("Video %Y-%m-%d at %H.%M.%S")
@@ -178,7 +182,9 @@ impl Capture {
         let mut initial = area.clone();
         draw_pointer(&mut initial, source, pointer.as_ref());
         self.record(initial, stop, || {
-            let captured = match frames.recv_timeout(Duration::from_millis(100)) {
+            let captured = match frames
+                .recv_timeout(Duration::from_secs_f64(1. / f64::from(self.options.fps)))
+            {
                 Ok(c) => c,
                 Err(RecvTimeoutError::Timeout) => return Ok(None),
                 Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
@@ -228,24 +234,26 @@ impl Capture {
             .duration_since(UNIX_EPOCH)
             .map_err(error)?
             .as_secs_f64();
+        let fps = self.options.fps;
         let mut devices = Vec::new();
         if let Some(id) = &self.options.camera {
             devices.push(Encoder::device(
                 id,
                 true,
+                fps,
                 epoch,
                 &self.folder,
                 self.monitor.clone(),
             )?);
         }
         if let Some(id) = &self.options.audio {
-            devices.push(Encoder::device(id, false, epoch, &self.folder, None)?);
+            devices.push(Encoder::device(id, false, fps, epoch, &self.folder, None)?);
         }
-        let mut screen = Encoder::screen(width, height, epoch, &self.folder)?;
-        let interval = Duration::from_secs_f64(1. / f64::from(FPS));
+        let mut screen = Encoder::screen(width, height, fps, epoch, &self.folder)?;
+        let interval = Duration::from_secs_f64(1. / f64::from(fps));
         let recording = (|| {
+            let mut deadline = Instant::now();
             loop {
-                let tick = Instant::now();
                 screen.write(image.as_raw())?;
                 for device in &mut devices {
                     device.check()?;
@@ -253,13 +261,20 @@ impl Capture {
                 if stop.load(Ordering::Acquire) {
                     break;
                 }
-                thread::sleep(interval.saturating_sub(tick.elapsed()));
                 if let Some(frame) = next()? {
                     if frame.dimensions() != (width, height) {
                         return Err("Recording ended because the window changed size.".to_string());
                     }
                     image = frame;
                 }
+                // Capture and encoding share one budget. Skip missed deadlines
+                // instead of accumulating drift or sending a burst of stale frames.
+                deadline += interval;
+                let now = Instant::now();
+                if now > deadline + interval {
+                    deadline = now;
+                }
+                thread::sleep(deadline.saturating_duration_since(now));
             }
             Ok(())
         })();
@@ -279,7 +294,7 @@ impl Capture {
                 Err(e) => problems.push(e),
             }
         }
-        let path = Project::create(&self.folder, frames, size, camera, audio)?;
+        let path = Project::create(&self.folder, frames, fps, size, camera, audio)?;
         if let Err(problem) = recording
             && problems.is_empty()
         {
@@ -314,7 +329,13 @@ impl Encoder {
         Ok(Self { child, log, name })
     }
 
-    fn screen(width: u32, height: u32, epoch: f64, folder: &Path) -> Result<Self, String> {
+    fn screen(
+        width: u32,
+        height: u32,
+        fps: u32,
+        epoch: f64,
+        folder: &Path,
+    ) -> Result<Self, String> {
         let mut cmd = encoder();
         // Only the screen needs a final frame count. A long stats period on
         // interactive device inputs would also delay FFmpeg reading Stop.
@@ -327,19 +348,20 @@ impl Encoder {
             "-video_size",
             &format!("{width}x{height}"),
             "-framerate",
-            &FPS.to_string(),
+            &fps.to_string(),
             "-use_wallclock_as_timestamps",
             "1",
             "-i",
             "pipe:0",
         ]);
-        video(&mut cmd, epoch, "pad=ceil(iw/2)*2:ceil(ih/2)*2");
+        video(&mut cmd, fps, epoch, "pad=ceil(iw/2)*2:ceil(ih/2)*2");
         Self::start(cmd.arg(folder.join(SCREEN)), SCREEN)
     }
 
     fn device(
         id: &str,
         camera: bool,
+        fps: u32,
         epoch: f64,
         folder: &Path,
         monitor: Option<Monitor>,
@@ -350,6 +372,7 @@ impl Encoder {
         if camera {
             video(
                 &mut cmd,
+                fps,
                 epoch,
                 "scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2,setsar=1",
             );
@@ -511,11 +534,11 @@ fn encoder() -> Command {
     command
 }
 
-fn video(cmd: &mut Command, epoch: f64, filter: &str) {
+fn video(cmd: &mut Command, fps: u32, epoch: f64, filter: &str) {
     cmd.args([
         "-an",
         "-vf",
-        &format!("setpts=PTS-{epoch:.6}/TB,fps={FPS}:start_time=0,{filter}"),
+        &format!("setpts=PTS-{epoch:.6}/TB,fps={fps}:start_time=0,{filter}"),
         "-c:v",
         "libx264",
         "-preset",
@@ -525,7 +548,7 @@ fn video(cmd: &mut Command, epoch: f64, filter: &str) {
         "-pix_fmt",
         "yuv420p",
         "-g",
-        "40",
+        &(2 * fps).to_string(),
     ]);
 }
 
@@ -558,12 +581,40 @@ mod tests {
 
     #[test]
     #[ignore = "requires FFmpeg with H.264"]
+    fn capture_work_fits_inside_the_frame_budget() {
+        let folder = tempfile::tempdir().unwrap();
+        let capture = Capture::new(
+            folder.path().to_owned(),
+            serde_json::from_str(r#"{"fps":20}"#).unwrap(),
+        )
+        .unwrap();
+        let stop = AtomicBool::new(false);
+        let mut count = 0;
+        let start = Instant::now();
+        capture
+            .record(RgbaImage::new(160, 90), &stop, || {
+                thread::sleep(Duration::from_millis(16));
+                count += 1;
+                stop.store(start.elapsed() >= Duration::from_secs(1), Ordering::Release);
+                Ok(Some(RgbaImage::from_pixel(
+                    160,
+                    90,
+                    image::Rgba([count, 0, 0, 255]),
+                )))
+            })
+            .unwrap();
+        assert!(count >= 18, "only {count} screen updates per second");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with H.264"]
     fn static_screen_keeps_elapsed_time_and_pads_odd_sizes() {
         let folder = tempfile::tempdir().unwrap();
         let capture = Capture::new(
             folder.path().to_owned(),
             Options {
                 window: None,
+                fps: 20,
                 audio: None,
                 camera: None,
                 monitor: false,
@@ -599,7 +650,7 @@ mod tests {
             "-i",
             "color=red:size=640x360:rate=20:duration=1",
         ]);
-        video(&mut cmd, 0., "setsar=1");
+        video(&mut cmd, 20, 0., "setsar=1");
         cmd.arg(&path);
         let monitor = Monitor::default();
         let mut camera = Encoder::monitored_camera(cmd, monitor.clone()).unwrap();

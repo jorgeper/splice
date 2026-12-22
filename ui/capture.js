@@ -287,6 +287,7 @@ async function startRecording() {
     await stopTest();
     const movie = inputs.hidden ? null : {
       window: source.value && source.value !== "region" ? Number(source.value) : null,
+      fps: Number(document.querySelector("#fps").value),
       audio: audio.value || null,
       camera: camera.value || null,
       monitor: !!camera.value && monitorCamera.checked

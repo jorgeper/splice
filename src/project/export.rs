@@ -1,4 +1,4 @@
-use super::{AUDIO, CAMERA, Clip, FPS, Project, SCREEN, error, ffmpeg, unavailable};
+use super::{AUDIO, CAMERA, Clip, Project, SCREEN, error, ffmpeg, unavailable};
 use crate::recording::GIF_MAX_EDGE;
 use std::{fs, path::Path, process::Stdio};
 
@@ -40,6 +40,7 @@ fn ranges(clips: &[Clip], include: impl Fn(&Clip) -> bool) -> String {
 }
 
 fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &[Layer]) -> String {
+    let fps = project.fps;
     let edit = &project.edit;
     let keep = ranges(&edit.clips, |_| true);
     let mut graph = String::new();
@@ -60,7 +61,7 @@ fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &
         ));
         video = "[video]";
     }
-    graph.push_str(&format!("{video}select='{keep}',settb=1/{FPS},setpts=N"));
+    graph.push_str(&format!("{video}select='{keep}',settb=1/{fps},setpts=N"));
     for (i, (mark, layer)) in edit.annotations.iter().zip(layers).enumerate() {
         let input = 1 + usize::from(camera) + usize::from(audio) + i;
         let start = mark.start;
@@ -96,8 +97,8 @@ fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &
         // boundaries instead would accumulate drift after repeated edits.
         graph.push_str(&format!(
             ";[{input}:a]aresample=48000,apad=whole_len={},asetnsamples=n={}",
-            u64::from(project.frames) * u64::from(48000 / FPS),
-            48000 / FPS
+            u64::from(project.frames) * u64::from(48000 / fps),
+            48000 / fps
         ));
         let silence = ranges(&edit.clips, |c| c.muted);
         if !silence.is_empty() {
@@ -160,7 +161,7 @@ pub(super) fn render(
         }
         let png = images.path().join(format!("mark{i}.png"));
         fs::write(&png, &layer.png).map_err(error)?;
-        let duration = f64::from(mark.end - mark.start) / f64::from(FPS);
+        let duration = f64::from(mark.end - mark.start) / f64::from(project.fps);
         command
             .args([
                 "-f",
@@ -170,7 +171,7 @@ pub(super) fn render(
                 "-loop",
                 "1",
                 "-framerate",
-                &FPS.to_string(),
+                &project.fps.to_string(),
                 "-t",
                 &duration.to_string(),
                 "-i",

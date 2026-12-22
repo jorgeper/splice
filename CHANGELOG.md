@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Changed
+
+- Video records at 30 fps by default. Choose 60 fps for motion or 20 fps for lighter capture. Frame timing now accounts for the time spent capturing the next frame.
+
 ### Fixed
 
 - Use Edit webcam to move, resize or crop a webcam again after reopening a project, even if the video crop put it outside the preview.

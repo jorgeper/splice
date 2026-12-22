@@ -5,7 +5,7 @@ use std::fs;
 #[test]
 fn edits_round_trip_and_reject_overlaps_and_missing_media() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, (320, 200), false, false).unwrap();
+    let path = Project::create(folder.path(), 40, 20, (320, 200), false, false).unwrap();
     assert!(Project::load(&path).is_err());
     let screen = folder.path().join(SCREEN);
     fs::write(&screen, b"original").unwrap();
@@ -63,7 +63,7 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
 #[test]
 fn numbered_marks_preserve_appearance_and_redactions_cannot_fade() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, (320, 180), false, false).unwrap();
+    let path = Project::create(folder.path(), 40, 20, (320, 180), false, false).unwrap();
     fs::write(folder.path().join(SCREEN), b"original").unwrap();
     let mut project = Project::load(&path).unwrap();
     project.edit.annotations.push(serde_json::from_str(r##"{
@@ -120,7 +120,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
                 .success()
         );
     }
-    let path = Project::create(folder.path(), 40, (320, 180), true, true)
+    let path = Project::create(folder.path(), 40, 20, (320, 180), true, true)
         .unwrap()
         .canonicalize()
         .unwrap();

@@ -12,6 +12,11 @@
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
   <div id="inputs" hidden>
     <label>Capture<select class="t-select" id="source" aria-label="Screen or window"></select></label>
+    <label>Frame rate<select class="t-select" id="fps">
+      <option value="20">20 fps · Lower CPU use</option>
+      <option value="30" selected>30 fps · Standard</option>
+      <option value="60">60 fps · Fast motion</option>
+    </select></label>
     <div class="device"><label for="audio">Microphone</label><select class="t-select" id="audio"></select>
       <button class="t-btn small" id="test-audio" aria-label="Test microphone" disabled>Test</button>
     </div>
