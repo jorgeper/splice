@@ -5,7 +5,15 @@ use std::fs;
 #[test]
 fn edits_round_trip_and_reject_overlaps_and_missing_media() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, 20, (320, 200), false, false, false).unwrap();
+    let path = Project::create(
+        folder.path(),
+        40,
+        20,
+        (320, 200),
+        [false, false, false],
+        vec![],
+    )
+    .unwrap();
     assert!(Project::load(&path).is_err());
     let screen = folder.path().join(SCREEN);
     fs::write(&screen, b"original").unwrap();
@@ -38,6 +46,15 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
     let mut project = Project::load(&path).unwrap();
     assert_eq!(project.edit.crop.right, 100);
     assert!(project.edit.annotations.is_empty());
+    assert_eq!(
+        (project.edit.mic_gain, project.edit.system_gain),
+        (100, 100)
+    );
+    assert!(
+        project.cursor.is_empty()
+            && project.edit.effects.is_empty()
+            && project.edit.sounds.is_empty()
+    );
     project.edit.annotations.push(Annotation {
         tool: Tool::Text,
         start: 10,
@@ -48,6 +65,7 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
         size: 3,
         fade: true,
         appearance: None,
+        keys: vec![],
     });
     project.edit.crop.left = 40;
     project.save(&path).unwrap();
@@ -64,7 +82,15 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
 #[test]
 fn numbered_marks_preserve_appearance_and_redactions_cannot_fade() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, 20, (320, 180), false, false, false).unwrap();
+    let path = Project::create(
+        folder.path(),
+        40,
+        20,
+        (320, 180),
+        [false, false, false],
+        vec![],
+    )
+    .unwrap();
     fs::write(folder.path().join(SCREEN), b"original").unwrap();
     let mut project = Project::load(&path).unwrap();
     project.edit.annotations.push(serde_json::from_str(r##"{
@@ -121,10 +147,17 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
                 .success()
         );
     }
-    let path = Project::create(folder.path(), 40, 20, (320, 180), true, true, false)
-        .unwrap()
-        .canonicalize()
-        .unwrap();
+    let path = Project::create(
+        folder.path(),
+        40,
+        20,
+        (320, 180),
+        [true, true, false],
+        vec![],
+    )
+    .unwrap()
+    .canonicalize()
+    .unwrap();
     let mut project = Project::load(&path).unwrap();
     for (track, dimensions) in [
         ("screen", (1152, 432)),
@@ -157,7 +190,8 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             &path,
             &folder.path().join(SCREEN),
             Format::Mp4,
-            &[]
+            &[],
+            None
         )
         .is_err()
     );
@@ -173,6 +207,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             end,
             fade,
             appearance: None,
+            keys: vec![],
             points: vec![[20, 20], [60, 60]],
             color: "#00ff00".into(),
             text: String::new(),
@@ -188,7 +223,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             png: png.into_inner(),
         });
     }
-    export::render(&loaded, &path, &result, Format::Mp4, &layers).unwrap();
+    export::render(&loaded, &path, &result, Format::Mp4, &layers, None).unwrap();
     let probe = |p: &Path| {
         let out = Command::new("ffprobe")
             .args([
@@ -249,9 +284,11 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     // Independent sources can alternate, mix, or stand alone.
     fs::copy(folder.path().join(AUDIO), folder.path().join(SYSTEM)).unwrap();
     loaded.system = true;
+    loaded.edit.mic_gain = 50;
+    loaded.edit.system_gain = 150;
     loaded.edit.clips[0].system_muted = true;
     let mix = folder.path().join("mix.mp4");
-    export::render(&loaded, &path, &mix, Format::Mp4, &layers).unwrap();
+    export::render(&loaded, &path, &mix, Format::Mp4, &layers, None).unwrap();
     let mixed = ffmpeg()
         .args(["-v", "error", "-i"])
         .arg(&mix)
@@ -261,8 +298,20 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         .stdout;
     assert!(mixed[2000..40000].iter().any(|&v| v != 0));
     assert!(mixed[60000..90000].iter().any(|&v| v != 0));
+    let peak = |bytes: &[u8]| {
+        bytes
+            .chunks_exact(2)
+            .map(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs())
+            .max()
+            .unwrap()
+    };
+    let ratio = peak(&mixed[60000..90000]) as f64 / peak(&mixed[2000..40000]) as f64;
+    assert!(
+        (2.5..3.5).contains(&ratio),
+        "expected 3:1 gain, got {ratio}"
+    );
     loaded.audio = false;
-    export::render(&loaded, &path, &mix, Format::Mp4, &layers).unwrap();
+    export::render(&loaded, &path, &mix, Format::Mp4, &layers, None).unwrap();
     let playback = ffmpeg()
         .args(["-v", "error", "-i"])
         .arg(&mix)
@@ -281,7 +330,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         height: 150,
     });
     let gif = folder.path().join("edited.gif");
-    export::render(&loaded, &path, &gif, Format::Gif, &layers).unwrap();
+    export::render(&loaded, &path, &gif, Format::Gif, &layers, None).unwrap();
     let info = probe(&gif);
     assert_eq!(info["streams"].as_array().unwrap().len(), 1);
     assert_eq!(info["streams"][0]["codec_name"], "gif");
@@ -311,7 +360,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         height: 120,
     });
     let webm = folder.path().join("screen-only.webm");
-    export::render(&loaded, &path, &webm, Format::Webm, &[]).unwrap();
+    export::render(&loaded, &path, &webm, Format::Webm, &[], None).unwrap();
     let info = probe(&webm);
     assert_eq!(info["streams"].as_array().unwrap().len(), 1);
     assert_eq!(info["streams"][0]["codec_name"], "vp9");
@@ -337,8 +386,15 @@ fn youtube_versions_keep_source_rate_and_trim_both_streams() {
                     .success()
             );
         }
-        let path =
-            Project::create(folder.path(), fps, fps, (320, 180), false, false, true).unwrap();
+        let path = Project::create(
+            folder.path(),
+            fps,
+            fps,
+            (320, 180),
+            [false, false, true],
+            vec![],
+        )
+        .unwrap();
         let project = Project::load(&path).unwrap();
         for short in [true, false] {
             let dest = folder.path().join("version.mp4");
@@ -350,7 +406,7 @@ fn youtube_versions_keep_source_rate_and_trim_both_streams() {
                 start: fps / 2,
                 end: fps,
             };
-            export::render(&project, &path, &dest, Format::Youtube(preset), &[]).unwrap();
+            export::render(&project, &path, &dest, Format::Youtube(preset), &[], None).unwrap();
             let out = Command::new("ffprobe")
                 .args(["-v", "error", "-show_streams", "-of", "json"])
                 .arg(dest)
@@ -372,4 +428,113 @@ fn youtube_versions_keep_source_rate_and_trim_both_streams() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires FFmpeg with H.264 and AAC"]
+fn animated_patches_follow_mouse_transitions_and_sound_only_mix() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    assert!(ffmpeg().args(["-v","error","-f","lavfi","-i",
+        "color=blue:size=160x90:rate=20,drawbox=x=80:y=0:w=80:h=90:color=red:t=fill,drawbox=x=0:y=0:w=160:h=90:color=yellow:t=fill:enable='gte(n,20)'",
+        "-t","2"]).arg(dir.join(SCREEN)).status().unwrap().success());
+    let path = Project::create(
+        dir,
+        40,
+        20,
+        (160, 90),
+        [false; 3],
+        vec![[0, 0, 40], [10, 0, 40], [15, 155, 40]],
+    )
+    .unwrap();
+    let mut p = Project::load(&path).unwrap();
+    p.edit.annotations.push(
+        serde_json::from_str(
+            r##"{
+        "tool":"box","start":3,"end":5,"text":"","points":[[10,10],[30,30]],"size":4,
+        "color":"#ffffff","fade":false,"keys":[
+        {"at":3,"points":[[10,10],[30,30]],"size":4,"color":"#ffffff","weight":4,"ease":"linear"},
+        {"at":4,"points":[[20,20],[40,40]],"size":4,"color":"#ffffff","weight":4,"ease":"bounce"}]
+    }"##,
+        )
+        .unwrap(),
+    );
+    let mut png = std::io::Cursor::new(Vec::new());
+    for color in [[0, 255, 0, 255], [255, 255, 255, 255]] {
+        image::RgbaImage::from_pixel(20, 20, image::Rgba(color))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+    }
+    fs::write(dir.join("0"), png.into_inner()).unwrap();
+    let layers = [export::Layer {
+        x: 10,
+        y: 10,
+        png: vec![],
+    }];
+    let tone = (0..12000)
+        .flat_map(|i| ((i as f32 * 0.3).sin() * 0.5).to_le_bytes())
+        .collect::<Vec<_>>();
+    fs::write(dir.join("32"), tone).unwrap();
+    p.edit.sounds.push(Effect {
+        kind: "chime".into(),
+        start: 10,
+        end: 20,
+        amount: 65,
+    });
+    for (kind, start, end, amount) in [
+        ("fadeIn", 0, 3, 100),
+        ("follow", 8, 18, 200),
+        ("dissolve", 20, 25, 100),
+        ("vivid", 26, 27, 50),
+        ("mono", 27, 28, 100),
+        ("zoom", 28, 29, 180),
+        ("hue", 29, 33, 100),
+        ("negative", 33, 34, 50),
+        ("flash", 34, 37, 100),
+        ("blur", 36, 37, 55),
+        ("fadeOut", 37, 40, 100),
+    ] {
+        p.edit.effects.push(Effect {
+            kind: kind.into(),
+            start,
+            end,
+            amount,
+        });
+    }
+    p.save(&path).unwrap();
+    let p = Project::load(&path).unwrap();
+    let result = dir.join("effects.mp4");
+    export::render(&p, &path, &result, Format::Mp4, &layers, Some(dir)).unwrap();
+    let decode = |args: &[&str]| {
+        ffmpeg()
+            .args(["-v", "error", "-i"])
+            .arg(&result)
+            .args(args)
+            .output()
+            .unwrap()
+            .stdout
+    };
+    let pixels = decode(&["-pix_fmt", "rgb24", "-f", "rawvideo", "-"]);
+    assert_eq!(pixels.len(), 40 * 160 * 90 * 3);
+    let pixel = |frame: usize, x: usize| {
+        let offset = ((frame * 90 + 20) * 160 + x) * 3;
+        &pixels[offset..offset + 3]
+    };
+    assert!(pixel(0, 20)[2] < 20);
+    assert!(pixel(3, 20)[1] > 220 && pixel(3, 20)[0] < 20);
+    assert!(pixel(4, 20)[0] > 220);
+    assert!(pixel(9, 130)[2] > 220, "left zoom {:?}", pixel(9, 130));
+    assert!(pixel(16, 20)[0] > 220, "right zoom {:?}", pixel(16, 20));
+    assert!(pixel(20, 20)[2] > 220, "outgoing {:?}", pixel(20, 20));
+    assert!(
+        (90..160).contains(&pixel(22, 20)[2]),
+        "blend {:?}",
+        pixel(22, 20)
+    );
+    assert!(pixel(25, 20)[2] < 20);
+    assert!(pixel(39, 20)[0] < 20);
+    let audio = decode(&["-ac", "1", "-f", "s16le", "-"]);
+    assert!(audio[2000..40000].iter().all(|v| *v == 0));
+    assert!(audio[52000..84000].iter().any(|v| *v != 0));
+    assert!(audio[108000..180000].iter().all(|v| *v == 0));
 }

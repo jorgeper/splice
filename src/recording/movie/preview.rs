@@ -80,7 +80,7 @@ pub async fn movie_test(
 }
 
 // A peak from -60 dBFS to full scale. Only the level, not the samples, reaches the UI.
-fn level(pcm: &[u8]) -> u8 {
+pub(super) fn level(pcm: &[u8]) -> u8 {
     let peak = pcm
         .chunks_exact(2)
         .map(|pair| i16::from_le_bytes([pair[0], pair[1]]).unsigned_abs())

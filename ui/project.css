@@ -57,7 +57,7 @@ video { display: block; width: 100%; height: 100%; }
 #timeline { position: relative; margin: var(--t-2) 8px var(--t-3); }
 #seek { width: calc(100% + 16px); margin: 0 -8px; display: block; cursor: ew-resize; }
 #lanes { padding-top: 4px; }
-.lane { display: flex; height: clamp(26px, 5vh, 42px); margin-top: 3px; }
+.lane { display: flex; height: clamp(24px, 4vh, 36px); margin-top: 3px; }
 .lane button {
   position: relative;
   min-width: 0; border: 1px solid var(--t-elevated); border-radius: 5px; padding: 0;
@@ -130,3 +130,42 @@ footer { justify-content: space-between; border-top: 1px solid var(--t-hair); co
 #publishForm { grid-template-columns: minmax(0, 1fr); }
 #upload output { white-space: normal; font-size: var(--t-text-sm); overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
 #uploadFile { color: var(--t-muted); }
+
+body { grid-template-columns: minmax(0,1fr); overflow: hidden; }
+#editor { min-width: 0; padding-block: 6px; }
+#editor > .row, #tools, #fxTools { flex-wrap: wrap; }
+#tools, #fxTools { flex-basis: 100%; gap: 6px; }
+#fxTools { padding-top: 6px; border-top: 1px solid var(--t-hair); }
+#fxTools input { width: 110px; }
+.mix, #zoomTools { gap: 4px; }
+.mix input[type=range] { width: clamp(60px,7vw,110px); }
+.mix output, #amountValue { font: 11px var(--t-mono); min-width: 4ch; }
+#zoomTools .t-btn { padding: 3px 7px; min-width: 26px; }
+#zoomTools #fit { min-width: 48px; }
+#scroll { overflow: auto; max-height: 36vh; margin-block: 5px; overscroll-behavior: contain; }
+#timeline { margin-block: 0; padding-bottom: 2px; }
+#ruler { height: 18px; overflow: hidden; position: relative; cursor: pointer; }
+#ruler span { position: absolute; padding-left: 4px; border-left: 1px solid var(--t-hair); color: var(--t-muted); font: 10px var(--t-mono); white-space: nowrap; }
+#notes { max-height: none; overflow: visible; }
+#effects .note-row button { background: #6246a1; }
+#sounds .note-row button { background: #006b80; }
+.note-row button i { position: absolute; top: 5px; transform: translateX(-50%); color: #ffe9a3; font-style: normal; text-indent: 0; cursor: pointer; z-index: 1; }
+#selection, #head { top: 24px; }
+#frameView { position: relative; background: black; }
+#transition { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#picture { transform-origin: top left; }
+#marks { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1100px) {
+  header, #editor { padding-inline: 8px; gap: 5px; }
+  header .t-btn.small, #editor .t-btn.small { padding-inline: 7px; }
+  #position { font-size: 0; gap: 2px; }
+  #cameraSize { width: 60px; }
+  .row { gap: 4px; }
+}
+@media (max-height: 650px) {
+  #scroll { max-height: 30vh; }
+  #fxTools .t-btn.small { padding-inline: 5px; }
+  #fxTools input { width: 70px; }
+  #fxTools strong { display: none; }
+  #editor, header { padding-block: 3px; }
+}

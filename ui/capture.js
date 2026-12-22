@@ -98,6 +98,7 @@ function showHint() {
 window.startCapture = async (captureMode = "screenshot") => {
   if (phase !== "idle") return;
   phase = "loading";
+  panelPosition = null;
   clearFrame();
   document.body.classList.remove("guiding");
   box.hidden = true;
@@ -130,6 +131,29 @@ window.startCapture = async (captureMode = "screenshot") => {
   }
 };
 
+const grip = document.querySelector("#setup-grip");
+let panelPosition, panelDrag;
+grip.onpointerdown = event => {
+  if (event.button !== 0) return;
+  panelDrag = { x:event.clientX - toolbar.offsetLeft, y:event.clientY - toolbar.offsetTop };
+  grip.setPointerCapture(event.pointerId);
+};
+grip.onpointermove = event => {
+  if (!panelDrag || !grip.hasPointerCapture(event.pointerId)) return;
+  panelPosition = { x:event.clientX - panelDrag.x, y:event.clientY - panelDrag.y };
+  positionPanel();
+};
+grip.onlostpointercapture = () => { panelDrag = null; };
+grip.ondblclick = () => { panelPosition = null; placeToolbar(); };
+function positionPanel() {
+  if (!panelPosition || toolbar.hidden || inputs.hidden) return false;
+  toolbar.style.left = Math.max(0, Math.min(panelPosition.x, innerWidth - toolbar.offsetWidth)) + "px";
+  toolbar.style.top = Math.max(0, Math.min(panelPosition.y, innerHeight - toolbar.offsetHeight)) + "px";
+  return true;
+}
+new ResizeObserver(positionPanel).observe(toolbar);
+window.addEventListener("resize", positionPanel);
+
 // Beside the selection: centred below it, above it when there is no room, or inside its bottom edge.
 function placeToolbar() {
   const region = chosen && !box.hidden && (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight);
@@ -140,6 +164,7 @@ function placeToolbar() {
   monitorCamera.parentElement.hidden = !camera.value;
   const area = box.getBoundingClientRect();
   toolbar.hidden = false;
+  if (positionPanel()) return;
   const width = toolbar.offsetWidth;
   const height = toolbar.offsetHeight;
   const gap = 12;
@@ -518,6 +543,7 @@ async function startRecording() {
       fps: Number(document.querySelector("#fps").value),
       audio: audio.value || null,
       camera: camera.value || null,
+      tracking: document.querySelector("#track-cursor").checked,
       monitor: !!camera.value && monitorCamera.checked
     };
     const shade = !guide.parentElement.hidden && guide.checked;

@@ -6,6 +6,10 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Drag the video setup panel out of the way and monitor microphone and computer levels separately beside Stop.
+- Zoom and scroll the timeline, balance microphone and computer volume during playback, and add 20 original sound effects.
+- Animate video annotations with keyframes and 12 motion options. Add timed fades, crossfades, color effects and adjustable zoom that follows the recorded pointer.
+
 - Frame a YouTube video or Short before recording. Move or resize the guide, then choose Arrange windows to position your app inside it.
 - Optionally sign in to Google and upload a prepared MP4 to YouTube. Review the file, audience and visibility first. Uploads default to private.
 - Export a high-quality MP4 at source size or prepare YouTube videos up to 4K and vertical Shorts up to 1080p. Preview the crop and export just a marked range without changing the project.

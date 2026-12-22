@@ -1,3 +1,4 @@
+import { pose } from "./motion.js";
 const { invoke } = window.__TAURI__.core;
 const $ = selector => document.querySelector(selector);
 const canvas = $("canvas");
@@ -332,7 +333,12 @@ export function attachVideo(callbacks) {
       viewport = { x: 0, y: 0, w: canvas.width, h: canvas.height };
       syncInspector();
     },
-    paint(at) { frame = at; render(); },
+    paint(at) {
+      const changed = frame !== at;
+      frame = at;
+      if (changed && selectedId !== null) syncInspector();
+      render();
+    },
     select(id = null) {
       selectedId = id;
       activateTool(id === null ? "arrow" : "select");
@@ -354,7 +360,9 @@ function render() {
       if (!visible(mark)) continue;
       const fade = mark.fade && mark.id !== selectedId ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
       ctx.globalAlpha = fade ? Math.min(1, (frame - mark.start) / fade, (mark.end - frame) / fade) : 1;
-      draw(preview(mark));
+      const current = preview(atFrame(mark));
+      ctx.globalAlpha *= current.opacity ?? 1;
+      draw(current);
     }
     ctx.globalAlpha = 1;
     if (draft) draw(draft);
@@ -389,8 +397,11 @@ function scheduleRender() {
   requestAnimationFrame(() => { queued = false; render(); });
 }
 
+function atFrame(mark) {
+  return isVideo && mark ? pose(mark,frame,canvas.width,canvas.height) : mark;
+}
 function selectedMark() {
-  return layers.find(mark => mark.id === selectedId);
+  return atFrame(layers.find(mark => mark.id === selectedId));
 }
 function commit(next) {
   if (isVideo) return video.commit(next, selectedId);
@@ -407,6 +418,7 @@ function add(mark) {
   showOptions(selectedId !== null);
 }
 function replace(mark) {
+  if (isVideo && mark.keys?.length) return video.key(mark);
   commit(layers.map(item => item.id === mark.id ? mark : item));
 }
 function changeHistory(redo) {
@@ -528,7 +540,7 @@ function pixelScale() {
 }
 function pickMark(p,cycle) {
   const tolerance=5*pixelScale();
-  const hits=layers.filter(mark=>visible(mark) && hitTest(mark,p,tolerance)).reverse();
+  const hits=layers.map(atFrame).filter(mark=>visible(mark) && hitTest(mark,p,tolerance)).reverse();
   if (!hits.length) return null;
   if (!cycle) return hits[0];
   return hits[(hits.findIndex(mark=>mark.id===selectedId)+1)%hits.length];
@@ -635,8 +647,8 @@ function syncInspector() {
   $("#appearance").disabled=!mark && !Object.values(fields).some(Boolean);
   if ($("#appearance").disabled) showOptions(false);
   const drawable=layers.filter(item=>item.type!=="crop");
-  $("#backward").disabled=drawable[0]===mark;
-  $("#forward").disabled=drawable.at(-1)===mark;
+  $("#backward").disabled=drawable[0]?.id===mark?.id;
+  $("#forward").disabled=drawable.at(-1)?.id===mark?.id;
   if (isVideo) video.inspect(mark, tool);
   else $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
 }

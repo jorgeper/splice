@@ -385,6 +385,7 @@ fn main() {
             project::project_info,
             project::project_overview,
             project::project_save,
+            project::project_asset,
             project::project_export,
             project::youtube::youtube_choose,
             project::youtube::youtube_upload,

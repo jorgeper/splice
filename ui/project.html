@@ -12,6 +12,8 @@
   <button class="t-btn small" id="undo" title="Undo (Ctrl/Command Z)">Undo</button>
   <button class="t-btn small" id="redo" title="Redo (Ctrl/Command Shift Z)">Redo</button>
   <button class="t-btn quiet small" id="annotate" aria-expanded="false" aria-controls="tools"><svg><use href="tofu/icons.svg#edit"></use></svg>Annotate</button>
+  <button class="t-btn quiet small" id="effectsButton" aria-expanded="false">Effects</button>
+  <button class="t-btn quiet small" id="soundsButton" aria-expanded="false">Sounds</button>
   <button class="t-btn small" id="editCamera" aria-pressed="false" hidden>Edit webcam</button>
   <span class="spacer"></span>
   <button class="t-btn small" id="youtube" aria-haspopup="dialog">YouTube…</button>
@@ -26,7 +28,21 @@
     <label title="Fade in and out"><input type="checkbox" id="fade" checked> Fade</label>
     <button class="t-btn quiet small" id="resetFrame" hidden>Reset crop</button>
     <button class="t-btn small" id="retime" hidden title="Show this annotation only from the selected start to the selected end">Use range</button>
+    <span class="row" id="motion" hidden>
+      <button class="t-btn small" id="key" title="Add a keyframe, then move the playhead and edit the annotation">◇ Keyframe</button>
+      <select class="t-select" id="curve" aria-label="Motion into keyframe"></select>
+    </span>
     <button class="t-btn small" id="done">Done</button>
+  </div>
+  <div class="row" id="fxTools" hidden>
+    <label><strong id="fxTitle"></strong> <select id="kind" class="t-select"></select></label>
+    <button class="t-btn quiet small" id="listen">Listen</button>
+    <label><span id="amountLabel"></span><input id="amount" type="range"><output id="amountValue"></output></label>
+    <button class="t-btn primary small" id="insert">Add</button>
+    <button class="t-btn small" id="useRange">Use range</button>
+    <button class="t-btn danger small" id="removeFx">Remove</button>
+    <span class="spacer"></span>
+    <button class="t-btn small" id="closeFx">Done</button>
   </div>
 </header>
 <main>
@@ -43,13 +59,18 @@
     <div id="cropGuide" hidden></div>
     <audio id="system" preload="auto"></audio>
     <audio id="audio" preload="auto"></audio>
-  </div></div>
+  </div><canvas id="transition" hidden></canvas></div>
   <section id="options" aria-label="Annotation options" hidden></section>
 </main>
 <section id="editor" aria-label="Video timeline">
   <div class="row">
     <button class="t-btn primary small" id="play" title="Play or pause (Space)">Play</button>
     <output id="time"></output>
+    <div class="row" id="zoomTools" title="Wheel to zoom the timeline · Shift + wheel to scroll">
+      <button class="t-btn small quiet" id="zoomOut" aria-label="Zoom timeline out">−</button>
+      <button class="t-btn small" id="fit" title="Fit whole timeline">Fit</button>
+      <button class="t-btn small quiet" id="zoomIn" aria-label="Zoom timeline in">+</button>
+    </div>
     <span class="spacer"></span>
     <button class="t-btn small" id="in" title="In (I): start the selection at the playhead. Move forward and set the end.">Set start</button>
     <button class="t-btn small" id="out" title="Out (O): end the selection at the playhead. Keep or delete the highlighted section.">Set end</button>
@@ -58,17 +79,25 @@
     <button class="t-btn small" id="split" title="Split at playhead (S)">Split</button>
     <button class="t-btn small danger" id="delete">Delete clip</button>
   </div>
-  <div id="timeline">
+  <div id="scroll"><div id="timeline">
+    <div id="ruler"></div>
     <input type="range" min="0" step="1" id="seek" aria-label="Playhead">
     <div id="lanes"></div>
+    <div id="sounds" hidden></div>
     <div id="notes" hidden></div>
     <div id="selection" hidden></div>
     <div id="head"></div>
-  </div>
+  </div></div>
   <div class="row">
     <strong id="clip"></strong>
-    <label id="mic" hidden><input type="checkbox" id="mute"> Mute mic</label>
-    <label id="playback" hidden><input type="checkbox" id="muteSystem"> Mute computer</label>
+    <div class="row mix" id="mic" hidden>
+      <label title="Mute microphone in this clip"><input type="checkbox" id="mute">Mute mic</label>
+      <input id="micGain" type="range" aria-label="Microphone volume" min="0" max="200"><output id="micGainValue"></output>
+    </div>
+    <div class="row mix" id="playback" hidden>
+      <label title="Mute computer in this clip"><input type="checkbox" id="muteSystem">Mute PC</label>
+      <input id="systemGain" type="range" aria-label="Computer volume" min="0" max="200"><output id="systemGainValue"></output>
+    </div>
     <label id="webcam" hidden><input type="checkbox" id="hide"> Hide webcam in clip</label>
     <span class="spacer"></span>
     <div id="cameraTools" class="row" hidden>

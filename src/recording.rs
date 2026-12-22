@@ -57,6 +57,7 @@ enum Output {
     Project(movie::Capture),
 }
 struct Run {
+    mic: Option<Arc<AtomicU8>>,
     level: Option<Arc<AtomicU8>>,
     monitor: Option<movie::Monitor>,
     stop: Arc<AtomicBool>,
@@ -115,7 +116,7 @@ fn join(worker: JoinHandle<Result<Take, String>>) -> Result<Take, String> {
 fn controls(app: &AppHandle, monitor: bool) -> Result<WebviewWindow, String> {
     let window = WebviewWindowBuilder::new(app, CONTROLS, WebviewUrl::App("recorder.html".into()))
         .title("Splice — Recording")
-        .inner_size(224., if monitor { 174. } else { 48. })
+        .inner_size(288., if monitor { 226. } else { 64. })
         .resizable(false)
         .decorations(false)
         .shadow(true)
@@ -441,7 +442,12 @@ async fn launch(
         window.hide().map_err(error)?;
     }
     let output = if let Some(options) = movie {
-        Output::Project(movie::Capture::new(settings::folder(app), options)?)
+        let mut capture = movie::Capture::new(settings::folder(app), options)?;
+        capture.scale = (
+            source.dimensions.0 as f64 / shot.bounds.width as f64,
+            source.dimensions.1 as f64 / shot.bounds.height as f64,
+        );
+        Output::Project(capture)
     } else {
         let folder = app.path().app_cache_dir().map_err(error)?;
         std::fs::create_dir_all(&folder).map_err(error)?;
@@ -504,12 +510,13 @@ pub fn stop(app: &AppHandle) {
 pub struct Status {
     phase: &'static str,
     elapsed_ms: u64,
+    mic_level: Option<u8>,
     system_level: Option<u8>,
     monitor: bool,
 }
 #[tauri::command]
 pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
-    let (status, failed, monitor, system_level) = {
+    let (status, failed, monitor, mic_level, system_level) = {
         let state = state(&app);
         let status = match &*state {
             Recording::Idle => ("idle", 0),
@@ -524,6 +531,13 @@ pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
             matches!(&*state, Recording::Active(run) if run.monitor.is_some()),
             match &*state {
                 Recording::Active(run) => run
+                    .mic
+                    .as_ref()
+                    .map(|level| level.swap(0, Ordering::Relaxed)),
+                _ => None,
+            },
+            match &*state {
+                Recording::Active(run) => run
                     .level
                     .as_ref()
                     .map(|level| level.swap(0, Ordering::Relaxed)),
@@ -536,6 +550,7 @@ pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
         stop(&app);
     }
     Ok(Status {
+        mic_level,
         system_level,
         monitor,
         phase: status.0,
@@ -668,9 +683,13 @@ fn begin(
     let (ready_sender, ready) = mpsc::sync_channel::<Result<Instant, String>>(1);
     // Where the recorder cannot draw the pointer, Splice draws it on each frame.
     let draw_pointer = show_pointer && !platform::RECORDER_DRAWS_POINTER;
-    let (monitor, level) = match &output {
-        Output::Project(capture) => (capture.monitor.clone(), capture.level.clone()),
-        Output::Gif(_) => (None, None),
+    let (monitor, level, mic) = match &output {
+        Output::Project(capture) => (
+            capture.monitor.clone(),
+            capture.level.clone(),
+            capture.mic.clone(),
+        ),
+        Output::Gif(_) => (None, None, None),
     };
     let worker = thread::spawn(move || {
         if let Output::Project(capture) = &output
@@ -813,6 +832,7 @@ fn begin(
         }
     };
     Ok(Run {
+        mic,
         level,
         monitor,
         stop,

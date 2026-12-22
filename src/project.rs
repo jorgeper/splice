@@ -20,6 +20,7 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
+mod effects;
 mod export;
 mod overview;
 #[cfg(test)]
@@ -103,6 +104,34 @@ struct Annotation {
     fade: bool,
     #[serde(default)]
     appearance: Option<Appearance>,
+    #[serde(default)]
+    keys: Vec<Keyframe>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Keyframe {
+    at: u32,
+    ease: String,
+    points: Vec<[u32; 2]>,
+    size: u32,
+    weight: u32,
+    color: String,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Effect {
+    kind: String,
+    start: u32,
+    end: u32,
+    amount: u32,
+}
+
+fn unity() -> u32 {
+    100
+}
+
+fn color_valid(color: &str) -> bool {
+    color.len() == 7 && color.starts_with('#') && color[1..].bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 pub fn ffmpeg() -> Command {
@@ -147,6 +176,14 @@ pub struct Edit {
     frame_crop: Option<crate::Region>,
     #[serde(default)]
     annotations: Vec<Annotation>,
+    #[serde(default = "unity", rename = "micGain")]
+    mic_gain: u32,
+    #[serde(default = "unity", rename = "systemGain")]
+    system_gain: u32,
+    #[serde(default)]
+    effects: Vec<Effect>,
+    #[serde(default)]
+    sounds: Vec<Effect>,
     // Percent of the available travel, so even a resized camera stays inside the image.
     x: u32,
     y: u32,
@@ -164,6 +201,8 @@ pub struct Project {
     audio: bool,
     #[serde(default)]
     system: bool,
+    #[serde(default)]
+    cursor: Vec<[u32; 3]>,
     edit: Edit,
 }
 
@@ -173,13 +212,13 @@ impl Project {
         frames: u32,
         fps: u32,
         size: (u32, u32),
-        camera: bool,
-        audio: bool,
-        system: bool,
+        [camera, audio, system]: [bool; 3],
+        cursor: Vec<[u32; 3]>,
     ) -> Result<PathBuf, String> {
         let path = folder.join(FILE);
         let project = Self {
             version: 1,
+            cursor,
             frames,
             fps,
             width: size.0,
@@ -201,6 +240,10 @@ impl Project {
                 crop: Crop::default(),
                 frame_crop: None,
                 annotations: vec![],
+                mic_gain: 100,
+                system_gain: 100,
+                effects: vec![],
+                sounds: vec![],
             },
         };
         project.save(&path)?;
@@ -249,6 +292,73 @@ impl Project {
             previous = clip.end;
             duration += clip.end - clip.start;
         }
+        if edit.mic_gain > 200
+            || edit.system_gain > 200
+            || self.cursor.len() > 100_000
+            || self.cursor.windows(2).any(|p| p[0][0] >= p[1][0])
+            || self
+                .cursor
+                .iter()
+                .any(|&[t, x, y]| t >= self.frames || x >= self.width || y >= self.height)
+        {
+            return Err("Invalid track gain or cursor positions.".into());
+        }
+        if edit.effects.len() > 64
+            || edit.sounds.len() > 64
+            || edit
+                .effects
+                .iter()
+                .chain(&edit.sounds)
+                .any(|e| e.start >= e.end || e.end > duration)
+            || edit.effects.iter().any(|e| match e.kind.as_str() {
+                "zoom" | "follow" => {
+                    !(110..=400).contains(&e.amount)
+                        || (e.kind == "follow" && self.cursor.is_empty())
+                }
+                "dissolve" => {
+                    e.start == 0
+                        || e.amount > 100
+                        || edit.effects.iter().any(|other| {
+                            !std::ptr::eq(e, other)
+                                && other.kind == "dissolve"
+                                && other.start < e.end
+                                && e.start < other.end
+                        })
+                }
+                "fadeIn" | "fadeOut" | "mono" | "vivid" | "negative" | "blur" | "hue" | "flash" => {
+                    e.amount > 100
+                }
+                _ => true,
+            })
+            || edit.sounds.iter().any(|e| {
+                e.amount > 200
+                    || !matches!(
+                        e.kind.as_str(),
+                        "bell"
+                            | "chime"
+                            | "shutdown"
+                            | "success"
+                            | "error"
+                            | "coin"
+                            | "power"
+                            | "laser"
+                            | "pop"
+                            | "boing"
+                            | "horn"
+                            | "fart"
+                            | "whoosh"
+                            | "snare"
+                            | "kick"
+                            | "clap"
+                            | "tick"
+                            | "buzzer"
+                            | "whistle"
+                            | "sparkle"
+                    )
+            })
+        {
+            return Err("Invalid video or sound effect.".into());
+        }
         if edit.annotations.len() > 32 {
             return Err("A video can have up to 32 annotations.".into());
         }
@@ -256,9 +366,36 @@ impl Project {
             if mark.start >= mark.end
                 || mark.end > duration
                 || !(1..=256).contains(&mark.size)
-                || mark.color.len() != 7
-                || !mark.color.starts_with('#')
-                || !mark.color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+                || !color_valid(&mark.color)
+                || mark.keys.len() > 128
+                || mark.keys.windows(2).any(|p| p[0].at >= p[1].at)
+                || mark.keys.iter().any(|k| {
+                    k.at < mark.start
+                        || k.at >= mark.end
+                        || k.points.len() != mark.points.len()
+                        || k.points
+                            .iter()
+                            .any(|[x, y]| *x > self.width || *y > self.height)
+                        || !(1..=256).contains(&k.size)
+                        || !(1..=16).contains(&k.weight)
+                        || !color_valid(&k.color)
+                        || !matches!(
+                            k.ease.as_str(),
+                            "linear"
+                                | "in"
+                                | "out"
+                                | "smooth"
+                                | "sine"
+                                | "spring"
+                                | "bounce"
+                                | "back"
+                                | "hold"
+                                | "arcUp"
+                                | "arcDown"
+                                | "fade"
+                        )
+                        || (matches!(mark.tool, Tool::Redact) && k.ease == "fade")
+                })
                 || mark.text.chars().count() > 500
                 || mark.appearance.as_ref().is_some_and(|a| !a.valid())
                 || match mark.tool {
@@ -336,6 +473,7 @@ impl Project {
 pub struct Projects {
     paths: Mutex<HashMap<String, PathBuf>>,
     uploads: Mutex<HashMap<String, youtube::Prepared>>,
+    assets: Mutex<HashMap<String, tempfile::TempDir>>,
     next: AtomicU64,
 }
 
@@ -415,6 +553,9 @@ pub fn open(app: &AppHandle, path: PathBuf) -> Result<(), String> {
             && let Ok(mut paths) = handle.state::<Projects>().paths.lock()
         {
             paths.remove(&label);
+            if let Ok(mut assets) = handle.state::<Projects>().assets.lock() {
+                assets.remove(&label);
+            }
             if let Ok(mut uploads) = handle.state::<Projects>().uploads.lock() {
                 uploads.remove(&label);
             }
@@ -455,6 +596,43 @@ pub async fn project_reveal(window: WebviewWindow) -> Result<(), String> {
     recording::reveal(&path(&window)?)
 }
 
+// Animated patches and synthesized sounds arrive in binary chunks so a long
+// animation never has to be held in a single JSON message or JS array.
+#[tauri::command]
+pub async fn project_asset(
+    window: WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<(), String> {
+    use std::io::Write;
+    path(&window)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected binary export data.".into());
+    };
+    let projects = window.state::<Projects>();
+    let mut assets = projects.assets.lock().map_err(error)?;
+    if bytes.is_empty() {
+        assets.remove(window.label());
+        return Ok(());
+    }
+    let &[slot, append, ref data @ ..] = bytes.as_slice() else {
+        return Err("Incomplete export data.".into());
+    };
+    let folder = match assets.entry(window.label().to_owned()) {
+        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::hash_map::Entry::Vacant(e) => {
+            e.insert(tempfile::tempdir().map_err(error)?)
+        }
+    };
+    let mut file = File::options()
+        .write(true)
+        .create(true)
+        .append(append != 0)
+        .truncate(append == 0)
+        .open(folder.path().join(slot.to_string()))
+        .map_err(error)?;
+    file.write_all(data).map_err(error)
+}
+
 #[tauri::command]
 pub async fn project_export(
     window: WebviewWindow,
@@ -462,6 +640,12 @@ pub async fn project_export(
     layers: Vec<export::Layer>,
 ) -> Result<Option<youtube::Prepared>, String> {
     let path = path(&window)?;
+    let assets = window
+        .state::<Projects>()
+        .assets
+        .lock()
+        .map_err(error)?
+        .remove(window.label());
     let ext = format.extension();
     let label = match format {
         export::Format::Mp4 | export::Format::Master | export::Format::Youtube(_) => "MP4",
@@ -500,7 +684,14 @@ pub async fn project_export(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let project = Project::load(&path)?;
-        export::render(&project, &path, &destination, format, &layers)?;
+        export::render(
+            &project,
+            &path,
+            &destination,
+            format,
+            &layers,
+            assets.as_ref().map(|dir| dir.path()),
+        )?;
         if matches!(format, export::Format::Youtube(_)) {
             youtube::Prepared::remember(&window, destination).map(Some)
         } else {
@@ -540,6 +731,7 @@ fn read_range(
 ) -> std::io::Result<Response<Vec<u8>>> {
     let length = file.metadata()?.len();
     let mut response = Response::builder()
+        .header("Access-Control-Allow-Origin", "*")
         .header("Accept-Ranges", "bytes")
         .header("Cache-Control", "no-store")
         .header(

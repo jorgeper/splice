@@ -20,7 +20,7 @@ export function paintStrips(clips) {
     const { image, frames, stride } = strip;
     lane.querySelectorAll("canvas").forEach((canvas, i) => {
       const { start, end } = clips[i];
-      const w = canvas.width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio));
+      const w = canvas.width = Math.max(1, Math.min(8192, Math.round(canvas.clientWidth * devicePixelRatio)));
       const h = canvas.height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
       const ctx = canvas.getContext("2d");
       if (lane.dataset.track === "audio" || lane.dataset.track === "system") {

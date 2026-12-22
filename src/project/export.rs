@@ -73,8 +73,8 @@ impl Format {
     }
 }
 
-// The webview rasterizes each mark once with exactly the same brush and font
-// as the preview. Only these small transparent patches are needed at export.
+// Static marks use one transparent patch. Keyframed patches arrive as
+// consecutive PNGs in a temporary file belonging to this project window.
 #[derive(serde::Deserialize)]
 pub struct Layer {
     pub x: u32,
@@ -141,6 +141,7 @@ fn graph(
     if let Some(r) = edit.frame_crop {
         graph.push_str(&format!(",crop={}:{}:{}:{}", r.width, r.height, r.x, r.y));
     }
+    super::effects::append(&mut graph, project);
     if let Format::Youtube(p) = format {
         graph.push_str(&p.filter());
     }
@@ -153,6 +154,16 @@ fn graph(
         ));
     }
     graph.push_str("[out]");
+    if format == Format::Gif {
+        return graph;
+    }
+    let inputs = sound.len() + edit.sounds.len();
+    let samples = u64::from(48000 / fps);
+    let total: u64 = edit
+        .clips
+        .iter()
+        .map(|c| u64::from(c.end - c.start) * samples)
+        .sum();
     for (i, name) in sound.iter().enumerate() {
         let input = 1 + usize::from(camera) + i;
         // One audio block per screen frame prevents drift across cuts.
@@ -161,7 +172,13 @@ fn graph(
             u64::from(project.frames) * u64::from(48000 / fps),
             48000 / fps
         ));
-        if sound.len() == 2 {
+        let gain = if *name == SYSTEM {
+            edit.system_gain
+        } else {
+            edit.mic_gain
+        };
+        graph.push_str(&format!(",volume={}", gain as f64 / 100.));
+        if inputs > 1 {
             graph.push_str(",aformat=channel_layouts=stereo");
         }
         let silence = ranges(&edit.clips, |c| {
@@ -175,20 +192,32 @@ fn graph(
             graph.push_str(&format!(",volume=0:enable='{silence}'"));
         }
         graph.push_str(&format!(",aselect='{keep}'"));
+        graph.push_str(&format!(",asetpts=N/SR/TB[sound{i}]"));
+    }
+    for (i, cue) in edit.sounds.iter().enumerate() {
+        let input = 1 + usize::from(camera) + sound.len() + layers.len() + i;
+        let index = sound.len() + i;
+        let start = u64::from(cue.start) * samples;
+        let length = u64::from(cue.end - cue.start) * samples;
+        let gain = cue.amount as f64 / 100.;
+        graph.push_str(&format!(";[{input}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=end_sample={length},volume={gain},adelay={start}S:all=1,apad=whole_len={total}[sound{index}]"));
+    }
+    if inputs > 0 {
+        graph.push(';');
+        for i in 0..inputs {
+            graph.push_str(&format!("[sound{i}]"));
+        }
+        if inputs > 1 {
+            graph.push_str(&format!("amix=inputs={inputs}:normalize=0,"));
+        }
         if let Format::Youtube(p) = format {
-            let samples = u64::from(48000 / fps);
             graph.push_str(&format!(
-                ",atrim=start_sample={}:end_sample={}",
+                "atrim=start_sample={}:end_sample={},asetpts=N/SR/TB,",
                 u64::from(p.start) * samples,
                 u64::from(p.end) * samples
             ));
         }
-        graph.push_str(&format!(",asetpts=N/SR/TB[sound{i}]"));
-    }
-    if sound.len() == 2 {
-        graph.push_str(
-            ";[sound0][sound1]amix=inputs=2:normalize=0,alimiter=limit=0.95:latency=1[sound]",
-        );
+        graph.push_str("alimiter=limit=0.95:level=0:latency=1[sound]");
     }
     graph
 }
@@ -199,6 +228,7 @@ pub(super) fn render(
     destination: &Path,
     format: Format,
     layers: &[Layer],
+    assets: Option<&Path>,
 ) -> Result<(), String> {
     if layers.len() != project.edit.annotations.len() {
         return Err("The annotation track changed. Please export again.".into());
@@ -244,7 +274,27 @@ pub(super) fn render(
             .arg(path.with_file_name(track));
     }
     let images = tempfile::tempdir().map_err(error)?;
+    let asset = |slot: usize| {
+        assets
+            .map(|p| p.join(slot.to_string()))
+            .filter(|p| p.is_file())
+            .ok_or("Missing effect data. Please export again.")
+    };
     for (i, (mark, layer)) in project.edit.annotations.iter().zip(layers).enumerate() {
+        if !mark.keys.is_empty() {
+            command
+                .args([
+                    "-f",
+                    "image2pipe",
+                    "-framerate",
+                    &project.fps.to_string(),
+                    "-c:v",
+                    "png",
+                    "-i",
+                ])
+                .arg(asset(i)?);
+            continue;
+        }
         if layer.x >= project.width
             || layer.y >= project.height
             || !layer.png.starts_with(b"\x89PNG\r\n\x1a\n")
@@ -270,18 +320,25 @@ pub(super) fn render(
             ])
             .arg(png);
     }
+    if format != Format::Gif {
+        for i in 0..project.edit.sounds.len() {
+            command
+                .args(["-f", "f32le", "-ar", "24000", "-ac", "1", "-i"])
+                .arg(asset(32 + i)?);
+        }
+    }
+    // Cursor automation and many cuts can exceed the Windows command-line limit.
+    let script = images.path().join("filters.txt");
+    fs::write(&script, graph(project, camera, &sound, format, layers)).map_err(error)?;
     command
-        .arg("-filter_complex")
-        .arg(graph(project, camera, &sound, format, layers))
+        .arg("-filter_complex_script")
+        .arg(script)
         .args(["-map", "[out]"]);
-    if !sound.is_empty() {
+    let has_sound = format != Format::Gif && (!sound.is_empty() || !project.edit.sounds.is_empty());
+    if has_sound {
         command.args([
             "-map",
-            if sound.len() == 1 {
-                "[sound0]"
-            } else {
-                "[sound]"
-            },
+            "[sound]",
             "-c:a",
             if format == Format::Webm {
                 "libopus"
@@ -308,7 +365,7 @@ pub(super) fn render(
             "0",
         ]),
         Format::Youtube(_) => {
-            if !sound.is_empty() {
+            if has_sound {
                 command.args(["-ar", "48000", "-ac", "2", "-b:a", "384k"]);
             }
             command.args([

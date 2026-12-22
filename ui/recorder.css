@@ -1,20 +1,23 @@
 html, body { height: 100%; overflow: hidden; }
 body { min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; background: var(--t-elevated); cursor: default; -webkit-user-select: none; user-select: none; }
-#self { width: 100%; height: calc(100% - 48px); background: black; cursor: move; }
+#self { width: 100%; height: calc(100% - 64px); background: black; cursor: move; }
 #self:not([hidden]) { display: block; }
 .recorder {
   display: flex;
   align-items: center;
   gap: var(--t-2);
-  height: 48px;
+  height: 64px;
+  box-sizing: border-box;
   padding-inline: var(--t-4) var(--t-2);
 }
 #grip { cursor: move; font-size: var(--t-text-sm); margin-right: auto; white-space: nowrap; }
 #elapsed { display: grid; justify-items: start; }
-#system-level { width: 66px; height: 10px; }
-#silent { font-size: 10px; color: var(--t-text); }
+#meters { flex: 1; min-width: 0; }
+#meters label:not([hidden]) { display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 4px; font-size: 10px; line-height: 18px; }
+#meters meter { width: 100%; min-width: 0; height: 14px; }
+#meters .silent { color: #d67629; font-weight: bold; }
+#stop { flex: none; margin-inline-start: auto; }
 #timer { cursor: move; font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-#stop { margin-inline-start: auto; }
 #sound-test { padding: 8px 12px; justify-content: space-between; }
 #sound-test header, #sound-test main { display: flex; gap: var(--t-2); align-items: center; }
 #sound-test select, #sound-test meter { flex: 1; min-width: 0; }

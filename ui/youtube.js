@@ -21,6 +21,10 @@ function preview(project, edit, preset, width, height) {
   ctx.beginPath();
   ctx.rect(0, 0, area.width, area.height);
   ctx.clip();
+  if (!$("transition").hidden) {
+    ctx.drawImage($("transition"),0,0);
+    return factor;
+  }
   ctx.translate(-area.x, -area.y);
   if ($("screen").readyState >= 2) ctx.drawImage($("screen"), 0, 0, project.width, project.height);
   if (!$("pip").hidden && $("camera").readyState >= 2) {

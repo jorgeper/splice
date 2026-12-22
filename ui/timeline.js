@@ -30,13 +30,27 @@ export function remove(clips, from, to) {
   return [...slice(clips, 0, from), ...slice(clips, to, length(clips))];
 }
 
+import { geometry, pose } from "./motion.js";
+
 // Annotations use edited time. A ripple delete collapses both boundaries into
 // one instant, while keeping a range moves its first frame to zero.
-export function cutAnnotations(marks, from, to, keep) {
+export function cutAnnotations(marks, from, to, keep, width, height) {
   const map = t => keep ? Math.min(to, Math.max(from, t)) - from
     : t - Math.min(to - from, Math.max(0, t - from));
-  return marks.map(mark => ({ ...mark, start: map(mark.start), end: map(mark.end) }))
-    .filter(mark => mark.start < mark.end);
+  return marks.map(mark => {
+    const start = map(mark.start), end = map(mark.end);
+    const result = {...mark,start,end};
+    if (mark.keys?.length && start < end) {
+      const keys = mark.keys.slice();
+      for (const at of keep ? [from,to-1] : [from-1,to]) {
+        if (at < mark.start || at >= mark.end || keys.some(k=>k.at===at)) continue;
+        keys.push({ ...geometry(pose(mark,at,width,height)), at, ease:"linear" });
+      }
+      result.keys = keys.filter(k => (k.at >= from && k.at < to) === keep)
+        .map(k => ({...k,at:map(k.at)})).sort((a,b)=>a.at-b.at);
+    }
+    return result;
+  }).filter(mark => mark.start < mark.end);
 }
 
 export const fullCrop = { left: 0, top: 0, right: 100, bottom: 100 };

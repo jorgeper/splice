@@ -17,6 +17,7 @@
 </div>
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
   <div id="inputs" hidden>
+    <div id="setup-grip" title="Drag to move · Double-click to reset">⠿ &nbsp; Video project</div>
     <label>Capture<select class="t-select" id="source" aria-label="Screen or window"></select></label>
     <label>Framing<select class="t-select" id="framing">
       <option value="">Free selection</option>
@@ -47,6 +48,7 @@
     <div class="device"><label for="camera">Webcam</label><select class="t-select" id="camera"></select>
       <button class="t-btn small" id="test-camera" aria-label="Test webcam" disabled>Test</button>
     </div>
+    <label class="choice"><input type="checkbox" id="track-cursor" checked> Save pointer positions for Follow mouse</label>
     <label class="choice" hidden><input type="checkbox" id="monitor-camera" checked> Show webcam beside Stop while recording</label>
     <div id="check" hidden>
       <canvas id="preview" width="320" height="180" aria-label="Live webcam preview" hidden></canvas>

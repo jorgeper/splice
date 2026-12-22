@@ -30,6 +30,8 @@ pub struct Options {
     audio: Option<String>,
     #[serde(default)]
     monitor: bool,
+    #[serde(default)]
+    tracking: bool,
     system: Option<String>,
 }
 
@@ -156,7 +158,9 @@ pub async fn movie_inputs() -> Result<Inputs, String> {
 pub(super) struct Capture {
     folder: PathBuf,
     pub(super) options: Options,
+    pub(super) scale: (f64, f64),
     pub(super) monitor: Option<Monitor>,
+    pub(super) mic: Option<Arc<AtomicU8>>,
     pub(super) level: Option<Arc<AtomicU8>>,
 }
 
@@ -174,6 +178,8 @@ impl Capture {
         let monitor = (options.monitor && options.camera.is_some()).then(Monitor::default);
         Ok(Self {
             folder,
+            scale: (1., 1.),
+            mic: options.audio.as_ref().map(|_| Arc::default()),
             level: options.system.as_ref().map(|_| Arc::default()),
             options,
             monitor,
@@ -191,24 +197,35 @@ impl Capture {
         let mut area = first;
         let mut initial = area.clone();
         draw_pointer(&mut initial, source, pointer.as_ref());
-        self.record(initial, stop, || {
-            let captured = match frames
-                .recv_timeout(Duration::from_secs_f64(1. / f64::from(self.options.fps)))
-            {
-                Ok(c) => c,
-                Err(RecvTimeoutError::Timeout) => return Ok(None),
-                Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
-                    return Ok(None);
+        self.record(
+            initial,
+            stop,
+            || {
+                let (x, y) = crate::platform::pointer().ok()?;
+                Some((
+                    ((x - source.origin.0) as f64 * self.scale.0) as i32 - source.region.x as i32,
+                    ((y - source.origin.1) as f64 * self.scale.1) as i32 - source.region.y as i32,
+                ))
+            },
+            || {
+                let captured = match frames
+                    .recv_timeout(Duration::from_secs_f64(1. / f64::from(self.options.fps)))
+                {
+                    Ok(c) => c,
+                    Err(RecvTimeoutError::Timeout) => return Ok(None),
+                    Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
+                        return Ok(None);
+                    }
+                    Err(_) => return Err("The display stopped sending frames.".into()),
+                };
+                if let Some(frame) = captured.frame {
+                    area = cut(frame, source)?;
                 }
-                Err(_) => return Err("The display stopped sending frames.".into()),
-            };
-            if let Some(frame) = captured.frame {
-                area = cut(frame, source)?;
-            }
-            let mut image = area.clone();
-            draw_pointer(&mut image, source, captured.pointer.as_ref());
-            Ok(Some(image))
-        })
+                let mut image = area.clone();
+                draw_pointer(&mut image, source, captured.pointer.as_ref());
+                Ok(Some(image))
+            },
+        )
     }
 
     pub(super) fn window(
@@ -224,18 +241,34 @@ impl Capture {
             .ok_or("The selected window closed.")?;
         let first = window.capture_image().map_err(error)?;
         ready.send(Ok(Instant::now())).map_err(error)?;
-        self.record(first, stop, || {
-            if window.is_minimized().map_err(error)? {
-                return Err("The recorded window was minimized.".into());
-            }
-            window.capture_image().map(Some).map_err(error)
-        })
+        let scale = (
+            first.width() as f64 / window.width().map_err(error)?.max(1) as f64,
+            first.height() as f64 / window.height().map_err(error)?.max(1) as f64,
+        );
+        self.record(
+            first,
+            stop,
+            || {
+                let (x, y) = crate::platform::pointer().ok()?;
+                Some((
+                    ((x - window.x().ok()?) as f64 * scale.0) as i32,
+                    ((y - window.y().ok()?) as f64 * scale.1) as i32,
+                ))
+            },
+            || {
+                if window.is_minimized().map_err(error)? {
+                    return Err("The recorded window was minimized.".into());
+                }
+                window.capture_image().map(Some).map_err(error)
+            },
+        )
     }
 
     fn record(
         &self,
         mut image: RgbaImage,
         stop: &AtomicBool,
+        pointer: impl Fn() -> Option<(i32, i32)>,
         mut next: impl FnMut() -> Result<Option<RgbaImage>, String>,
     ) -> Result<Take, String> {
         let (width, height) = image.dimensions();
@@ -267,16 +300,44 @@ impl Capture {
                 epoch,
                 &self.folder,
                 self.monitor.clone(),
+                None,
             )?);
         }
         if let Some(id) = &self.options.audio {
-            devices.push(Encoder::device(id, false, fps, epoch, &self.folder, None)?);
+            devices.push(Encoder::device(
+                id,
+                false,
+                fps,
+                epoch,
+                &self.folder,
+                None,
+                self.mic.clone(),
+            )?);
         }
         let mut screen = Encoder::screen(width, height, fps, epoch, &self.folder)?;
         let interval = Duration::from_secs_f64(1. / f64::from(fps));
+        let mut cursor = Vec::new();
+        let mut next_sample = 0;
         let recording = (|| {
             let mut deadline = Instant::now();
             loop {
+                // Sample in source time. Keep only positions inside the capture.
+                if self.options.tracking {
+                    let at = (start.elapsed().as_secs_f64() * fps as f64).round() as u32;
+                    if at >= next_sample {
+                        next_sample = at.saturating_add(fps / 10);
+                        if let Some((x, y)) = pointer()
+                            && (0..width as i32).contains(&x)
+                            && (0..height as i32).contains(&y)
+                        {
+                            cursor.push([at, x as u32, y as u32]);
+                        }
+                        // Bound project metadata even for hours of continuous motion.
+                        if cursor.len() >= 100_000 {
+                            cursor = cursor.iter().step_by(2).copied().collect();
+                        }
+                    }
+                }
                 screen.write(image.as_raw())?;
                 for device in &mut devices {
                     device.check()?;
@@ -325,7 +386,15 @@ impl Capture {
                 Err(e) => problems.push(e),
             }
         }
-        let path = Project::create(&self.folder, frames, fps, size, camera, audio, system)?;
+        cursor.retain(|point| point[0] < frames);
+        let path = Project::create(
+            &self.folder,
+            frames,
+            fps,
+            size,
+            [camera, audio, system],
+            cursor,
+        )?;
         if let Err(problem) = recording
             && problems.is_empty()
         {
@@ -396,6 +465,7 @@ impl Encoder {
         epoch: f64,
         folder: &Path,
         monitor: Option<Monitor>,
+        mic: Option<Arc<AtomicU8>>,
     ) -> Result<Self, String> {
         let mut cmd = encoder();
         cmd.args(["-stats_period", "0.05", "-use_wallclock_as_timestamps", "1"]);
@@ -423,7 +493,38 @@ impl Encoder {
         if let Some(monitor) = monitor {
             return Self::monitored_camera(cmd, monitor);
         }
+        if let Some(level) = mic {
+            return Self::monitored_mic(cmd, level);
+        }
         Self::start(&mut cmd, name)
+    }
+
+    fn monitored_mic(mut cmd: Command, level: Arc<AtomicU8>) -> Result<Self, String> {
+        // Tap the same input as the AAC track, even on exclusive devices.
+        cmd.args([
+            "-map",
+            "0:a:0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "s16le",
+            "-flush_packets",
+            "1",
+            "pipe:1",
+        ]);
+        let mut encoder = Self::start(&mut cmd, AUDIO)?;
+        let mut output = encoder.child.stdout.take().ok_or("No mic meter output.")?;
+        thread::Builder::new()
+            .spawn(move || {
+                let mut chunk = [0; 1600];
+                while output.read_exact(&mut chunk).is_ok() {
+                    level.fetch_max(preview::level(&chunk), Ordering::Relaxed);
+                }
+            })
+            .map_err(error)?;
+        Ok(encoder)
     }
 
     fn monitored_camera(mut cmd: Command, monitor: Monitor) -> Result<Self, String> {
@@ -783,13 +884,18 @@ mod tests {
         assert!(detected.get(), "test meter did not see the tone");
         let start = Instant::now();
         capture
-            .record(RgbaImage::new(160, 90), &stop, || {
-                stop.store(
-                    start.elapsed() >= Duration::from_millis(800),
-                    Ordering::Release,
-                );
-                Ok(None)
-            })
+            .record(
+                RgbaImage::new(160, 90),
+                &stop,
+                || None,
+                || {
+                    stop.store(
+                        start.elapsed() >= Duration::from_millis(800),
+                        Ordering::Release,
+                    );
+                    Ok(None)
+                },
+            )
             .unwrap();
         drop(tone);
         assert!(capture.level.as_ref().unwrap().load(Ordering::Relaxed) > 0);
@@ -831,16 +937,21 @@ mod tests {
         let mut count = 0;
         let start = Instant::now();
         capture
-            .record(RgbaImage::new(160, 90), &stop, || {
-                thread::sleep(Duration::from_millis(16));
-                count += 1;
-                stop.store(start.elapsed() >= Duration::from_secs(1), Ordering::Release);
-                Ok(Some(RgbaImage::from_pixel(
-                    160,
-                    90,
-                    image::Rgba([count, 0, 0, 255]),
-                )))
-            })
+            .record(
+                RgbaImage::new(160, 90),
+                &stop,
+                || None,
+                || {
+                    thread::sleep(Duration::from_millis(16));
+                    count += 1;
+                    stop.store(start.elapsed() >= Duration::from_secs(1), Ordering::Release);
+                    Ok(Some(RgbaImage::from_pixel(
+                        160,
+                        90,
+                        image::Rgba([count, 0, 0, 255]),
+                    )))
+                },
+            )
             .unwrap();
         assert!(count >= 18, "only {count} screen updates per second");
     }
@@ -857,17 +968,23 @@ mod tests {
                 audio: None,
                 camera: None,
                 monitor: false,
+                tracking: true,
                 system: None,
             },
         )
         .unwrap();
         let stop = AtomicBool::new(false);
         let take = capture
-            .record(RgbaImage::new(161, 91), &stop, || {
-                thread::sleep(Duration::from_millis(400));
-                stop.store(true, Ordering::Release);
-                Ok(None)
-            })
+            .record(
+                RgbaImage::new(161, 91),
+                &stop,
+                || Some((45, 70)),
+                || {
+                    thread::sleep(Duration::from_millis(400));
+                    stop.store(true, Ordering::Release);
+                    Ok(None)
+                },
+            )
             .unwrap();
         let Take::Project(path) = take else {
             panic!("expected video project")
@@ -875,7 +992,31 @@ mod tests {
         let info: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
         assert_eq!(info["width"], 162);
         assert_eq!(info["height"], 92);
+        assert_eq!(info["cursor"][0][1], 45);
+        assert_eq!(info["cursor"][0][2], 70);
         assert!(info["frames"].as_u64().unwrap() >= 7, "{info}");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with AAC"]
+    fn mic_meter_and_audio_track_share_a_single_input() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(AUDIO);
+        let mut cmd = encoder();
+        cmd.args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:a",
+            "aac",
+        ])
+        .arg(&path);
+        let level = Arc::new(AtomicU8::new(0));
+        let mut mic = Encoder::monitored_mic(cmd, level.clone()).unwrap();
+        mic.finish().unwrap();
+        assert!(level.load(Ordering::Relaxed) > 50);
+        assert!(fs::metadata(path).unwrap().len() > 0);
     }
 
     #[test]

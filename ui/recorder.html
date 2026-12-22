@@ -11,8 +11,10 @@
   <span class="t-dot danger live" aria-hidden="true"></span>
   <div id="elapsed">
     <span id="timer" role="timer">Starting…</span>
-    <meter hidden id="system-level" min="0" max="100" value="0" aria-label="Computer audio level"></meter>
-    <small hidden id="silent">No signal</small>
+  </div>
+  <div id="meters">
+    <label hidden>Mic <meter id="mic-level" max="100" value="0"></meter></label>
+    <label hidden>Computer <meter id="system-level" max="100" value="0"></meter></label>
   </div>
   <button type="button" class="t-btn small danger" id="stop" disabled title="Stop recording"><svg class="stop-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg>Stop</button>
 </main>

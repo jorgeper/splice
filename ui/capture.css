@@ -108,3 +108,10 @@ body:has(#recording-hint:not([hidden])) #frame { filter: brightness(.72); }
   content: ""; position: absolute; width: 22px; height: 2px; border-radius: 1px;
   background: currentColor; transform: rotate(-45deg);
 }
+
+#setup-grip {
+  position: sticky; top: 0; z-index: 1; background: var(--t-elevated);
+  text-align: center; color: var(--t-muted); font-weight: 600; padding-bottom: 8px;
+  cursor: grab; touch-action: none;
+}
+#setup-grip:active { cursor: grabbing; }
