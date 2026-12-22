@@ -383,6 +383,8 @@ fn main() {
             project::project_overview,
             project::project_save,
             project::project_export,
+            project::youtube::youtube_choose,
+            project::youtube::youtube_upload,
             project::project_reveal,
             recording::video_info,
             recording::video_bytes,

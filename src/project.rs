@@ -24,6 +24,7 @@ mod export;
 mod overview;
 #[cfg(test)]
 mod tests;
+pub mod youtube;
 
 pub fn supported_fps(fps: u32) -> bool {
     matches!(fps, 20 | 30 | 60)
@@ -334,6 +335,7 @@ impl Project {
 #[derive(Default)]
 pub struct Projects {
     paths: Mutex<HashMap<String, PathBuf>>,
+    uploads: Mutex<HashMap<String, youtube::Prepared>>,
     next: AtomicU64,
 }
 
@@ -413,6 +415,9 @@ pub fn open(app: &AppHandle, path: PathBuf) -> Result<(), String> {
             && let Ok(mut paths) = handle.state::<Projects>().paths.lock()
         {
             paths.remove(&label);
+            if let Ok(mut uploads) = handle.state::<Projects>().uploads.lock() {
+                uploads.remove(&label);
+            }
         }
     });
     window.set_focus().map_err(error)
@@ -455,7 +460,7 @@ pub async fn project_export(
     window: WebviewWindow,
     format: export::Format,
     layers: Vec<export::Layer>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<youtube::Prepared>, String> {
     let path = path(&window)?;
     let ext = format.extension();
     let label = match format {
@@ -496,7 +501,11 @@ pub async fn project_export(
     tauri::async_runtime::spawn_blocking(move || {
         let project = Project::load(&path)?;
         export::render(&project, &path, &destination, format, &layers)?;
-        Ok(Some(destination.display().to_string()))
+        if matches!(format, export::Format::Youtube(_)) {
+            youtube::Prepared::remember(&window, destination).map(Some)
+        } else {
+            youtube::Prepared::new(destination).map(Some)
+        }
     })
     .await
     .map_err(error)?

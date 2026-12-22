@@ -109,9 +109,30 @@
     </div>
   </div>
   <div class="t-dialog-acts">
+    <button class="t-btn quiet" id="chooseUpload">Upload existing MP4…</button>
+    <span class="spacer"></span>
     <button class="t-btn quiet" id="back">Cancel</button>
     <button class="t-btn primary" id="saveYoutube">Export MP4…</button>
   </div>
+</dialog>
+<dialog class="t-dialog" id="upload" aria-labelledby="uploadHeading">
+  <form id="publishForm" class="fields">
+    <h2 class="t-dialog-title" id="uploadHeading">Upload to YouTube</h2>
+    <output id="uploadFile"></output>
+    <label>Title<input class="t-input" id="videoTitle" required maxlength="100"></label>
+    <label>Description<textarea class="t-textarea" id="description" rows="3" maxlength="5000"></textarea></label>
+    <label>Visibility<select class="t-select" id="privacy">
+      <option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option>
+    </select></label>
+    <label>Made for kids?<select class="t-select" id="kids" required>
+      <option value="">Choose audience…</option><option value="no">No</option><option value="yes">Yes</option>
+    </select></label>
+    <output role="status" id="uploadStatus"></output>
+    <div class="t-dialog-acts">
+      <button type="button" class="t-btn quiet" id="dismiss">Done</button>
+      <button class="t-btn primary" id="send">Sign in &amp; upload privately</button>
+    </div>
+  </form>
 </dialog>
 <dialog class="t-dialog" id="entry"><form method="dialog">
   <label class="t-dialog-title" for="caption">Annotation text</label>

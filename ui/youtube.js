@@ -79,3 +79,55 @@ export function prepare(project, edit, total, selection, publish) {
   refresh();
   dialog.showModal();
 }
+
+const { invoke } = window.__TAURI__.core;
+$("chooseUpload").onclick = async () => {
+  try {
+    const item = await invoke("youtube_choose");
+    if (item) {
+      $("prepare").close();
+      offerUpload(item);
+    }
+  } catch (error) {
+    $("advice").textContent = String(error);
+  }
+};
+
+export function offerUpload({file, bytes}) {
+  const dialog = $("upload");
+  const form = $("publishForm");
+  const status = $("uploadStatus");
+  const send = $("send");
+  const visibility = $("privacy");
+  form.reset();
+  send.hidden = false;
+  $("uploadFile").textContent = `${file} · ${(bytes / 1e6).toFixed(2)} MB`;
+  $("videoTitle").value = file.split(/[\\/]/).pop().replace(/\.mp4$/i, "").slice(0, 100);
+  status.textContent = "Your MP4 is saved locally. Check the video before sharing. Sign in to choose a channel and send this file to YouTube.";
+  visibility.onchange = () => {
+    send.textContent = {private:"Sign in & upload privately", unlisted:"Sign in & upload unlisted", public:"Sign in & publish publicly"}[visibility.value];
+  };
+  visibility.onchange();
+  $("dismiss").onclick = () => dialog.close();
+  dialog.oncancel = event => { if (send.disabled) event.preventDefault(); };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (send.disabled || send.hidden) return;
+    const details = {
+      title: $("videoTitle").value.trim(), description: $("description").value,
+      privacy: visibility.value, kids: $("kids").value === "yes"
+    };
+    for (const control of form.elements) control.disabled = true;
+    status.textContent = "Complete Google sign-in in your browser. Keep Splice open until the upload finishes.";
+    try {
+      const result = await invoke("youtube_upload", { details });
+      status.textContent = `Uploaded · ${result.status.privacy} · https://youtu.be/${result.id}`;
+      send.hidden = true;
+    } catch (error) {
+      status.textContent = String(error);
+    } finally {
+      for (const control of form.elements) control.disabled = false;
+    }
+  };
+  dialog.showModal();
+}

@@ -122,3 +122,11 @@ footer { justify-content: space-between; border-top: 1px solid var(--t-hair); co
 .fields #useSelection { justify-content: flex-start; }
 #spec { font: 12px var(--t-mono); }
 #advice { color: var(--t-muted); line-height: 1.5; }
+
+#upload { width: min(530px, 94vw); max-width: none; }
+#upload h2 { margin: 0; }
+#upload label { display: grid; grid-template-columns: 112px minmax(0, 1fr); }
+#upload :is(select, input, textarea) { width: 100%; }
+#publishForm { grid-template-columns: minmax(0, 1fr); }
+#upload output { white-space: normal; font-size: var(--t-text-sm); overflow-wrap: anywhere; user-select: text; line-height: 1.5; }
+#uploadFile { color: var(--t-muted); }

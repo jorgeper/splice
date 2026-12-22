@@ -1,7 +1,7 @@
 import { length, locate, slice, remove, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
 import { readMark, saveMark, layers } from "./annotations.js";
-import { prepare } from "./youtube.js";
+import { prepare, offerUpload } from "./youtube.js";
 import { attachVideo } from "./editor.js";
 
 const { invoke, convertFileSrc } = window.__TAURI__.core;
@@ -423,8 +423,9 @@ async function publish(format) {
     await save();
     status("Exporting…");
     const images = await layers(edit.annotations, project.width, project.height);
-    const path = await invoke("project_export", { format, layers: images });
-    status(path ? `Exported ${path}` : "Export canceled");
+    const result = await invoke("project_export", { format, layers: images });
+    status(result ? `Exported ${result.file}` : "Export canceled");
+    if (result && format.youtube) offerUpload(result);
   } catch (e) {
     failed(e);
   } finally {
