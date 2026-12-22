@@ -10,7 +10,7 @@ const camera = $("camera");
 const audio = $("audio");
 const pip = $("pip");
 const ink = $("ink");
-let annotating = false;
+let annotating = false, showSource = false;
 const tracks = [screen];
 const undo = [], redo = [];
 let project, edit, active, drag;
@@ -35,10 +35,17 @@ function clock(at) {
 function layout(view = edit) {
   if (!project) return;
   const stage = document.querySelector("main");
-  const crop = view.frameCrop ?? {x:0, y:0, width:project.width, height:project.height};
+  const guide = $("cropGuide");
+  guide.hidden = !showSource || !view.frameCrop;
+  const crop = (showSource ? null : view.frameCrop) ?? {x:0, y:0, width:project.width, height:project.height};
   const scale = Math.min(stage.clientWidth / crop.width, stage.clientHeight / crop.height);
   const w = project.width * scale, h = project.height * scale;
-  $("frameView").classList.toggle("cropped", !!view.frameCrop);
+  if (!guide.hidden) {
+    const r = view.frameCrop;
+    Object.assign(guide.style, { left: `${r.x * scale}px`, top: `${r.y * scale}px`,
+      width: `${r.width * scale}px`, height: `${r.height * scale}px` });
+  }
+  $("frameView").classList.toggle("cropped", !showSource && !!view.frameCrop);
   Object.assign($("frameView").style, { width: `${crop.width*scale}px`, height: `${crop.height*scale}px` });
   Object.assign($("picture").style, { width: `${w}px`, height: `${h}px`, left:`${-crop.x*scale}px`, top:`${-crop.y*scale}px` });
   const box = cameraBox(view, w, h);
@@ -95,7 +102,10 @@ function timeline() {
         const at = event.detail === 0 && event.type === "click" ? 0 : (event.clientX - rect.left) / rect.width;
         seek(start + Math.max(0, Math.min(count - 1, Math.floor(at * count))));
       }
-      button.onclick = jump;
+      button.onclick = event => {
+        jump(event);
+        if (media === camera && !active.clip.hidden && $("handles").hidden) $("editCamera").click();
+      };
       button.oncontextmenu = event => { jump(event); showClipMenu(event, media); };
       lane.append(button);
       offset += count;
@@ -160,7 +170,7 @@ function seek(at) {
   for (const media of tracks) media.currentTime = seconds;
   audio.muted = active.clip.muted;
   pip.hidden = !project.camera || active.clip.hidden;
-  if (pip.hidden) selectCamera(false);
+  if (pip.hidden || $("handles").hidden) selectCamera(false);
   $("mute").checked = active.clip.muted;
   $("hide").checked = active.clip.hidden;
   $("clip").textContent = `Clip ${active.index + 1} of ${edit.clips.length}`;
@@ -395,6 +405,7 @@ async function publish() {
   if (exporting) return;
   pause();
   annotate(false);
+  selectCamera(false);
   exporting = true;
   document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = true;
   try {
@@ -410,7 +421,23 @@ async function publish() {
   }
 }
 
+// A saved frame crop can leave every webcam handle outside the visible area.
+$("editCamera").onclick = () => {
+  if (!$("handles").hidden) return selectCamera(false);
+  pause();
+  annotate(false);
+  if (active.clip.hidden) clipOption("hidden", false);
+  showSource = true;
+  selectCamera(true);
+  layout();
+};
 function selectCamera(on) {
+  if (!on && showSource) {
+    showSource = false;
+    layout();
+  }
+  $("editCamera").setAttribute("aria-pressed", String(on));
+  $("editCamera").textContent = on ? "Done editing webcam" : active?.clip.hidden ? "Show & edit webcam" : "Edit webcam";
   $("handles").hidden = $("cameraTools").hidden = !on;
   if (!on) cropMode(false);
   else markers();
@@ -432,7 +459,7 @@ pip.onpointerdown = event => {
   pip.setPointerCapture(event.pointerId);
 };
 pip.onpointermove = event => {
-  if (!drag) return;
+  if (!drag || !pip.hasPointerCapture(event.pointerId)) return;
   drag.next = dragCamera(edit, screen.clientWidth, screen.clientHeight, drag.handle,
     $("handles").classList.contains("cropping"), event.clientX - drag.x, event.clientY - drag.y);
   layout(drag.next);
@@ -500,7 +527,7 @@ async function open() {
   ink.width = project.width;
   ink.height = project.height;
   $("mic").hidden = !project.audio;
-  $("position").hidden = $("webcam").hidden = !project.camera;
+  $("editCamera").hidden = $("position").hidden = $("webcam").hidden = !project.camera;
   if (project.camera) tracks.push(camera);
   if (project.audio) tracks.push(audio);
   await Promise.all(tracks.map(media => new Promise((resolve, reject) => {

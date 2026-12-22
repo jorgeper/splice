@@ -12,6 +12,7 @@
   <button class="t-btn small" id="undo" title="Undo (Ctrl/Command Z)">Undo</button>
   <button class="t-btn small" id="redo" title="Redo (Ctrl/Command Shift Z)">Redo</button>
   <button class="t-btn quiet small" id="annotate" aria-expanded="false" aria-controls="tools"><svg><use href="tofu/icons.svg#edit"></use></svg>Annotate</button>
+  <button class="t-btn small" id="editCamera" aria-pressed="false" hidden>Edit webcam</button>
   <span class="spacer"></span>
   <select class="t-select" id="format" aria-label="Export format">
     <option value="mp4">MP4 · H.264</option><option value="webm">WebM · VP9</option>
@@ -38,6 +39,7 @@
       </div>
     </div>
     <canvas id="ink" aria-label="Draw on the video"></canvas>
+    <div id="cropGuide" hidden></div>
     <audio id="audio" preload="auto"></audio>
   </div></div>
   <section id="options" aria-label="Annotation options" hidden></section>

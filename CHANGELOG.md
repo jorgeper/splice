@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Fixed
+
+- Use Edit webcam to move, resize or crop a webcam again after reopening a project, even if the video crop put it outside the preview.
+
 ## 0.3.0-alpha.5 - 2026-12-20
 
 ### Added
