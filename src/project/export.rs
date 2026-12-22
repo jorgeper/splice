@@ -8,12 +8,65 @@ pub enum Format {
     Mp4,
     Webm,
     Gif,
+    Master,
+    Youtube(Preset),
+}
+
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+pub struct Preset {
+    pub short: bool,
+    pub quality: u32,
+    pub fill: bool,
+    pub focus: u32,
+    pub start: u32,
+    pub end: u32,
+}
+
+impl Preset {
+    fn bitrate(self, project: &Project) -> Result<u32, String> {
+        let frames: u32 = project.edit.clips.iter().map(|c| c.end - c.start).sum();
+        if self.start >= self.end || self.end > frames || self.focus > 100 {
+            return Err("Check the YouTube range and crop position.".into());
+        }
+        if self.short && self.end - self.start > 180 * project.fps {
+            return Err("Select up to three minutes for a Short.".into());
+        }
+        let (standard, high) = match self.quality {
+            720 => (5000, 7500),
+            1080 => (8000, 12000),
+            1440 if !self.short => (16000, 24000),
+            2160 if !self.short => (40000, 60000),
+            _ => return Err("Unsupported YouTube resolution.".into()),
+        };
+        Ok(if project.fps > 30 { high } else { standard })
+    }
+
+    fn filter(self) -> String {
+        let (w, h) = (self.quality * 16 / 9, self.quality);
+        let (w, h) = if self.short { (h, w) } else { (w, h) };
+        // Crop before upscaling to keep intermediate frames bounded even
+        // when the user records a very wide strip of the screen.
+        let frame = if self.fill {
+            format!(
+                "crop='max(2,min(iw,ih*{w}/{h}))':'max(2,min(ih,iw*{h}/{w}))':(iw-ow)*{0}/100:(ih-oh)*{0}/100,scale={w}:{h}:flags=lanczos",
+                self.focus
+            )
+        } else {
+            format!(
+                "scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+            )
+        };
+        format!(
+            ",trim=start_frame={}:end_frame={},setpts=PTS-STARTPTS,{frame},setsar=1",
+            self.start, self.end
+        )
+    }
 }
 
 impl Format {
     pub(super) fn extension(self) -> &'static str {
         match self {
-            Self::Mp4 => "mp4",
+            Self::Mp4 | Self::Master | Self::Youtube(_) => "mp4",
             Self::Webm => "webm",
             Self::Gif => "gif",
         }
@@ -88,6 +141,9 @@ fn graph(
     if let Some(r) = edit.frame_crop {
         graph.push_str(&format!(",crop={}:{}:{}:{}", r.width, r.height, r.x, r.y));
     }
+    if let Format::Youtube(p) = format {
+        graph.push_str(&p.filter());
+    }
     if format == Format::Gif {
         // Per-frame palettes avoid buffering the entire edited recording for a global palette.
         graph.push_str(&format!(
@@ -118,7 +174,16 @@ fn graph(
         if !silence.is_empty() {
             graph.push_str(&format!(",volume=0:enable='{silence}'"));
         }
-        graph.push_str(&format!(",aselect='{keep}',asetpts=N/SR/TB[sound{i}]"));
+        graph.push_str(&format!(",aselect='{keep}'"));
+        if let Format::Youtube(p) = format {
+            let samples = u64::from(48000 / fps);
+            graph.push_str(&format!(
+                ",atrim=start_sample={}:end_sample={}",
+                u64::from(p.start) * samples,
+                u64::from(p.end) * samples
+            ));
+        }
+        graph.push_str(&format!(",asetpts=N/SR/TB[sound{i}]"));
     }
     if sound.len() == 2 {
         graph.push_str(
@@ -138,6 +203,10 @@ pub(super) fn render(
     if layers.len() != project.edit.annotations.len() {
         return Err("The annotation track changed. Please export again.".into());
     }
+    let bitrate = match format {
+        Format::Youtube(p) => p.bitrate(project)?,
+        _ => 0,
+    };
     let camera = project.camera && project.edit.clips.iter().any(|c| !c.hidden);
     let mut sound = Vec::new();
     if format != Format::Gif {
@@ -238,7 +307,30 @@ pub(super) fn render(
             "-b:v",
             "0",
         ]),
-        Format::Mp4 => command.args([
+        Format::Youtube(_) => {
+            if !sound.is_empty() {
+                command.args(["-ar", "48000", "-ac", "2", "-b:a", "384k"]);
+            }
+            command.args([
+                "-c:v",
+                "libx264",
+                "-profile:v",
+                "high",
+                "-pix_fmt",
+                "yuv420p",
+                "-preset",
+                "fast",
+                "-bf",
+                "2",
+                "-g",
+                &(project.fps / 2).to_string(),
+                "-b:v",
+                &format!("{bitrate}k"),
+                "-movflags",
+                "+faststart",
+            ])
+        }
+        Format::Mp4 | Format::Master => command.args([
             "-c:v",
             "libx264",
             "-pix_fmt",
@@ -246,7 +338,7 @@ pub(super) fn render(
             "-preset",
             "veryfast",
             "-crf",
-            "19",
+            if format == Format::Master { "15" } else { "19" },
             "-movflags",
             "+faststart",
         ]),

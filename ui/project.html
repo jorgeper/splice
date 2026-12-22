@@ -14,8 +14,9 @@
   <button class="t-btn quiet small" id="annotate" aria-expanded="false" aria-controls="tools"><svg><use href="tofu/icons.svg#edit"></use></svg>Annotate</button>
   <button class="t-btn small" id="editCamera" aria-pressed="false" hidden>Edit webcam</button>
   <span class="spacer"></span>
+  <button class="t-btn small" id="youtube" aria-haspopup="dialog">YouTube…</button>
   <select class="t-select" id="format" aria-label="Export format">
-    <option value="mp4">MP4 · H.264</option><option value="webm">WebM · VP9</option>
+    <option value="mp4">MP4 · H.264</option><option value="master">MP4 · High quality</option><option value="webm">WebM · VP9</option>
     <option value="gif">Animated GIF · No audio</option>
   </select>
   <button class="t-btn primary" id="export">Export…</button>
@@ -86,6 +87,32 @@
 </section>
 <footer><span id="status" role="status">Opening project…</span><output id="marks"></output></footer>
 <div id="clipMenu" popover aria-label="Timeline actions"></div>
+<dialog class="t-dialog" id="prepare" aria-labelledby="prepareTitle">
+  <h2 class="t-dialog-title" id="prepareTitle">Prepare for YouTube</h2>
+  <div class="preset">
+    <div class="sample"><canvas id="sample" aria-label="Export framing at the playhead"></canvas></div>
+    <div class="fields">
+      <label>Video type<select id="aspect" class="t-select">
+        <option value="wide">Video · 16:9</option><option value="short">Short · 9:16</option>
+      </select></label>
+      <label>Quality<select id="quality" class="t-select">
+        <option value="720">720p · HD</option><option value="1080" selected>1080p · Full HD</option>
+        <option value="1440">1440p · QHD</option><option value="2160">2160p · 4K</option>
+      </select></label>
+      <label>Framing<select id="framing" class="t-select">
+        <option value="fit">Fit · Keep everything</option><option value="fill">Fill · Crop to frame</option>
+      </select></label>
+      <label id="shift"><span>Crop position</span><input type="range" id="focus" value="50" min="0" max="100"></label>
+      <label id="useSelection"><input type="checkbox" id="selectionOnly"> Export marked range only</label>
+      <output id="spec" aria-live="polite"></output>
+      <small id="advice"></small>
+    </div>
+  </div>
+  <div class="t-dialog-acts">
+    <button class="t-btn quiet" id="back">Cancel</button>
+    <button class="t-btn primary" id="saveYoutube">Export MP4…</button>
+  </div>
+</dialog>
 <dialog class="t-dialog" id="entry"><form method="dialog">
   <label class="t-dialog-title" for="caption">Annotation text</label>
   <textarea class="t-textarea" id="caption" maxlength="500" rows="3" required></textarea>

@@ -459,16 +459,25 @@ pub async fn project_export(
     let path = path(&window)?;
     let ext = format.extension();
     let label = match format {
-        export::Format::Mp4 => "MP4",
+        export::Format::Mp4 | export::Format::Master | export::Format::Youtube(_) => "MP4",
         export::Format::Webm => "WebM",
         export::Format::Gif => "Animated GIF",
+    };
+    let suffix = match format {
+        export::Format::Youtube(p) => format!(
+            " - {} {}p",
+            if p.short { "Short" } else { "YouTube" },
+            p.quality
+        ),
+        export::Format::Master => " - High quality".to_owned(),
+        _ => String::new(),
     };
     let Some(selected) = window
         .dialog()
         .file()
         .set_directory(settings::folder(window.app_handle()))
         .set_file_name(format!(
-            "{}.{}",
+            "{}{suffix}.{}",
             settings::recording_name().trim_end_matches(".gif"),
             ext
         ))

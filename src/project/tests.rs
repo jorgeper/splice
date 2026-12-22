@@ -318,3 +318,58 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
     assert_eq!(info["streams"][0]["width"], 200);
     assert_eq!(info["streams"][0]["height"], 120);
 }
+
+#[test]
+#[ignore = "requires FFmpeg and FFprobe"]
+fn youtube_versions_keep_source_rate_and_trim_both_streams() {
+    for fps in [30, 60] {
+        let folder = tempfile::tempdir().unwrap();
+        for (name, input) in [
+            (SCREEN, format!("testsrc2=size=320x180:rate={fps}")),
+            (SYSTEM, "sine=frequency=440:sample_rate=48000".into()),
+        ] {
+            assert!(
+                ffmpeg()
+                    .args(["-v", "error", "-f", "lavfi", "-i", &input, "-t", "1"])
+                    .arg(folder.path().join(name))
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        let path =
+            Project::create(folder.path(), fps, fps, (320, 180), false, false, true).unwrap();
+        let project = Project::load(&path).unwrap();
+        for short in [true, false] {
+            let dest = folder.path().join("version.mp4");
+            let preset = export::Preset {
+                short,
+                quality: 720,
+                fill: short,
+                focus: 80,
+                start: fps / 2,
+                end: fps,
+            };
+            export::render(&project, &path, &dest, Format::Youtube(preset), &[]).unwrap();
+            let out = Command::new("ffprobe")
+                .args(["-v", "error", "-show_streams", "-of", "json"])
+                .arg(dest)
+                .output()
+                .unwrap();
+            let data: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            let video = &data["streams"][0];
+            let audio = &data["streams"][1];
+            assert_eq!(video["width"], if short { 720 } else { 1280 });
+            assert_eq!(video["height"], if short { 1280 } else { 720 });
+            assert_eq!(video["nb_frames"], (fps / 2).to_string());
+            assert_eq!(video["avg_frame_rate"], format!("{fps}/1"));
+            assert_eq!(video["codec_name"], "h264");
+            assert_eq!(audio["codec_name"], "aac");
+            assert_eq!(audio["sample_rate"], "48000");
+            assert_eq!(audio["channels"], 2);
+            assert!(
+                (audio["duration"].as_str().unwrap().parse::<f64>().unwrap() - 0.5).abs() < 0.03
+            );
+        }
+    }
+}

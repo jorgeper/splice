@@ -1,6 +1,7 @@
 import { length, locate, slice, remove, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
 import { readMark, saveMark, layers } from "./annotations.js";
+import { prepare } from "./youtube.js";
 import { attachVideo } from "./editor.js";
 
 const { invoke, convertFileSrc } = window.__TAURI__.core;
@@ -404,7 +405,14 @@ $("retime").onclick = () => {
   editor.replace({ ...editor.selected, start, end });
 };
 
-async function publish() {
+$("youtube").onclick = () => {
+  pause();
+  annotate(false);
+  selectCamera(false);
+  prepare(project, edit, duration(), marked() ? range() : null, publish);
+};
+
+async function publish(format) {
   if (exporting) return;
   pause();
   annotate(false);
@@ -415,7 +423,7 @@ async function publish() {
     await save();
     status("Exporting…");
     const images = await layers(edit.annotations, project.width, project.height);
-    const path = await invoke("project_export", { format: $("format").value, layers: images });
+    const path = await invoke("project_export", { format, layers: images });
     status(path ? `Exported ${path}` : "Export canceled");
   } catch (e) {
     failed(e);
@@ -503,7 +511,7 @@ pip.oncontextmenu = event => {
 };
 $("folder").onclick = () => invoke("project_reveal").catch(failed);
 $("save").onclick = () => save();
-$("export").onclick = publish;
+$("export").onclick = () => publish($("format").value);
 document.addEventListener("keydown", event => {
   if (event.defaultPrevented || !active || exporting || drag || editor.drawing || event.altKey || event.target.closest("select, dialog, #clipMenu, #options")) return;
   const key = event.key.toLowerCase();

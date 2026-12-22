@@ -111,3 +111,14 @@ footer { justify-content: space-between; border-top: 1px solid var(--t-hair); co
   #editor, header, footer { padding-block: var(--t-1); }
   #timeline { margin-block: var(--t-1); }
 }
+
+#prepare { width: min(700px, 94vw); max-width: none; }
+#prepare h2 { margin: 0; }
+.preset { display: grid; grid-template-columns: 1fr 1fr; gap: var(--t-4); margin-block: var(--t-4); }
+.sample { display: grid; place-items: center; background: var(--t-desk); border-radius: var(--t-r-md); min-width: 0; }
+#sample { display: block; max-width: 100%; max-height: min(320px, 60vh); }
+.fields { display: grid; gap: var(--t-3); align-content: center; }
+.fields label { justify-content: space-between; }
+.fields #useSelection { justify-content: flex-start; }
+#spec { font: 12px var(--t-mono); }
+#advice { color: var(--t-muted); line-height: 1.5; }
