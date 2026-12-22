@@ -1,4 +1,4 @@
-use super::{AUDIO, CAMERA, Clip, Project, SCREEN, error, ffmpeg, unavailable};
+use super::{AUDIO, CAMERA, Clip, Project, SCREEN, SYSTEM, error, ffmpeg, unavailable};
 use crate::recording::GIF_MAX_EDGE;
 use std::{fs, path::Path, process::Stdio};
 
@@ -39,7 +39,13 @@ fn ranges(clips: &[Clip], include: impl Fn(&Clip) -> bool) -> String {
         .join("+")
 }
 
-fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &[Layer]) -> String {
+fn graph(
+    project: &Project,
+    camera: bool,
+    sound: &[&str],
+    format: Format,
+    layers: &[Layer],
+) -> String {
     let fps = project.fps;
     let edit = &project.edit;
     let keep = ranges(&edit.clips, |_| true);
@@ -63,7 +69,7 @@ fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &
     }
     graph.push_str(&format!("{video}select='{keep}',settb=1/{fps},setpts=N"));
     for (i, (mark, layer)) in edit.annotations.iter().zip(layers).enumerate() {
-        let input = 1 + usize::from(camera) + usize::from(audio) + i;
+        let input = 1 + usize::from(camera) + sound.len() + i;
         let start = mark.start;
         let end = mark.end - 1;
         let fade = 4.min((end - start) / 2);
@@ -91,20 +97,33 @@ fn graph(project: &Project, camera: bool, audio: bool, format: Format, layers: &
         ));
     }
     graph.push_str("[out]");
-    if audio {
-        let input = if camera { 2 } else { 1 };
-        // Exactly one audio block per screen frame. Cutting by AAC packet
-        // boundaries instead would accumulate drift after repeated edits.
+    for (i, name) in sound.iter().enumerate() {
+        let input = 1 + usize::from(camera) + i;
+        // One audio block per screen frame prevents drift across cuts.
         graph.push_str(&format!(
             ";[{input}:a]aresample=48000,apad=whole_len={},asetnsamples=n={}",
             u64::from(project.frames) * u64::from(48000 / fps),
             48000 / fps
         ));
-        let silence = ranges(&edit.clips, |c| c.muted);
+        if sound.len() == 2 {
+            graph.push_str(",aformat=channel_layouts=stereo");
+        }
+        let silence = ranges(&edit.clips, |c| {
+            if *name == SYSTEM {
+                c.system_muted
+            } else {
+                c.muted
+            }
+        });
         if !silence.is_empty() {
             graph.push_str(&format!(",volume=0:enable='{silence}'"));
         }
-        graph.push_str(&format!(",aselect='{keep}',asetpts=N/SR/TB[sound]"));
+        graph.push_str(&format!(",aselect='{keep}',asetpts=N/SR/TB[sound{i}]"));
+    }
+    if sound.len() == 2 {
+        graph.push_str(
+            ";[sound0][sound1]amix=inputs=2:normalize=0,alimiter=limit=0.95:latency=1[sound]",
+        );
     }
     graph
 }
@@ -120,8 +139,15 @@ pub(super) fn render(
         return Err("The annotation track changed. Please export again.".into());
     }
     let camera = project.camera && project.edit.clips.iter().any(|c| !c.hidden);
-    let audio =
-        format != Format::Gif && project.audio && project.edit.clips.iter().any(|c| !c.muted);
+    let mut sound = Vec::new();
+    if format != Format::Gif {
+        if project.audio && project.edit.clips.iter().any(|c| !c.muted) {
+            sound.push(AUDIO);
+        }
+        if project.system && project.edit.clips.iter().any(|c| !c.system_muted) {
+            sound.push(SYSTEM);
+        }
+    }
     if destination.exists() {
         let existing = destination.canonicalize().map_err(error)?;
         if project
@@ -139,13 +165,10 @@ pub(super) fn render(
         .into_temp_path();
     let mut command = ffmpeg();
     command.args(["-v", "error", "-nostdin", "-y"]);
-    for track in [
-        Some(SCREEN),
-        camera.then_some(CAMERA),
-        audio.then_some(AUDIO),
-    ]
-    .into_iter()
-    .flatten()
+    for track in [Some(SCREEN), camera.then_some(CAMERA)]
+        .into_iter()
+        .flatten()
+        .chain(sound.iter().copied())
     {
         command
             .args(["-protocol_whitelist", "file", "-f", "mov", "-i"])
@@ -180,12 +203,16 @@ pub(super) fn render(
     }
     command
         .arg("-filter_complex")
-        .arg(graph(project, camera, audio, format, layers))
+        .arg(graph(project, camera, &sound, format, layers))
         .args(["-map", "[out]"]);
-    if audio {
+    if !sound.is_empty() {
         command.args([
             "-map",
-            "[sound]",
+            if sound.len() == 1 {
+                "[sound0]"
+            } else {
+                "[sound]"
+            },
             "-c:a",
             if format == Format::Webm {
                 "libopus"

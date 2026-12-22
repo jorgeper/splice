@@ -1,14 +1,16 @@
-use super::{AUDIO, CAMERA, Project, SCREEN, ffmpeg, unavailable};
+use super::{AUDIO, CAMERA, Project, SCREEN, SYSTEM, ffmpeg, unavailable};
 use std::path::Path;
 
 // One bounded image per source. The editor samples these again after cuts,
 // undo and resizes without decoding the recording a second time.
 pub(super) fn render(project: &Project, path: &Path, track: &str) -> Result<Vec<u8>, String> {
     let (name, filter) = match track {
-        "audio" if project.audio => {
+        "audio" | "system"
+            if (track == "audio" && project.audio) || (track == "system" && project.system) =>
+        {
             let samples = u64::from(project.frames) * u64::from(48000 / project.fps);
             (
-                AUDIO,
+                if track == "audio" { AUDIO } else { SYSTEM },
                 format!(
                     "aresample=48000,aformat=channel_layouts=mono,apad=whole_len={samples},atrim=end_sample={samples},showwavespic=s=2048x64:colors=0x88f4cf:scale=sqrt:filter=peak"
                 ),

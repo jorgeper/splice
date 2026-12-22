@@ -20,6 +20,7 @@ use std::{
 };
 
 pub mod preview;
+mod system;
 
 #[derive(Deserialize)]
 pub struct Options {
@@ -29,6 +30,8 @@ pub struct Options {
     audio: Option<String>,
     #[serde(default)]
     monitor: bool,
+    #[serde(default)]
+    system: bool,
 }
 
 // The encoder never waits for the UI: the monitor takes only the latest frame.
@@ -230,11 +233,22 @@ impl Capture {
     ) -> Result<Take, String> {
         let (width, height) = image.dimensions();
         let size = (width.next_multiple_of(2), height.next_multiple_of(2));
+        let start = Instant::now();
         let epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(error)?
             .as_secs_f64();
         let fps = self.options.fps;
+        let playback = self
+            .options
+            .system
+            .then(|| system::Playback::start(&self.folder, start))
+            .transpose()
+            .map_err(|e| {
+                format!(
+                    "Could not start computer audio. Check playback device and permissions. {e}"
+                )
+            })?;
         let mut devices = Vec::new();
         if let Some(id) = &self.options.camera {
             devices.push(Encoder::device(
@@ -282,11 +296,19 @@ impl Capture {
             device.stop_device();
         }
         screen.child.stdin.take();
+        let mut problems = Vec::new();
+        let system = match playback.map(system::Playback::finish) {
+            Some(Ok(())) => true,
+            Some(Err(e)) => {
+                problems.push(format!("Computer audio failed: {e}"));
+                false
+            }
+            None => false,
+        };
         screen.finish()?;
         let frames = screen.frame_count()?;
         let mut audio = false;
         let mut camera = false;
-        let mut problems = Vec::new();
         for mut device in devices {
             match device.finish() {
                 Ok(()) if device.name == CAMERA => camera = true,
@@ -294,7 +316,7 @@ impl Capture {
                 Err(e) => problems.push(e),
             }
         }
-        let path = Project::create(&self.folder, frames, fps, size, camera, audio)?;
+        let path = Project::create(&self.folder, frames, fps, size, camera, audio, system)?;
         if let Err(problem) = recording
             && problems.is_empty()
         {
@@ -618,6 +640,7 @@ mod tests {
                 audio: None,
                 camera: None,
                 monitor: false,
+                system: false,
             },
         )
         .unwrap();

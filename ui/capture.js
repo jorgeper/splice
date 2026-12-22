@@ -87,6 +87,7 @@ window.startCapture = async (captureMode = "screenshot") => {
   phase = "loading";
   document.body.classList.remove("guiding");
   box.hidden = true;
+  document.querySelector("#system").checked = false;
   mode = captureMode === "movie" ? "recording" : captureMode;
   format.value = captureMode === "movie" ? "project" : "gif";
   inputs.hidden = true;
@@ -287,6 +288,7 @@ async function startRecording() {
     await stopTest();
     const movie = inputs.hidden ? null : {
       window: source.value && source.value !== "region" ? Number(source.value) : null,
+      system: document.querySelector("#system").checked,
       fps: Number(document.querySelector("#fps").value),
       audio: audio.value || null,
       camera: camera.value || null,

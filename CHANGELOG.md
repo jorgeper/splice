@@ -4,6 +4,10 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Added
+
+- Record computer audio alongside your microphone or on its own. Each has a separate waveform and mute control for each clip.
+
 ### Changed
 
 - Video records at 30 fps by default. Choose 60 fps for motion or 20 fps for lighter capture. Frame timing now accounts for the time spent capturing the next frame.

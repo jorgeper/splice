@@ -5,7 +5,7 @@ use std::fs;
 #[test]
 fn edits_round_trip_and_reject_overlaps_and_missing_media() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, 20, (320, 200), false, false).unwrap();
+    let path = Project::create(folder.path(), 40, 20, (320, 200), false, false, false).unwrap();
     assert!(Project::load(&path).is_err());
     let screen = folder.path().join(SCREEN);
     fs::write(&screen, b"original").unwrap();
@@ -15,6 +15,7 @@ fn edits_round_trip_and_reject_overlaps_and_missing_media() {
         start: 30,
         end: 40,
         muted: true,
+        system_muted: false,
         hidden: false,
     });
     project.save(&path).unwrap();
@@ -63,7 +64,7 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
 #[test]
 fn numbered_marks_preserve_appearance_and_redactions_cannot_fade() {
     let folder = tempfile::tempdir().unwrap();
-    let path = Project::create(folder.path(), 40, 20, (320, 180), false, false).unwrap();
+    let path = Project::create(folder.path(), 40, 20, (320, 180), false, false, false).unwrap();
     fs::write(folder.path().join(SCREEN), b"original").unwrap();
     let mut project = Project::load(&path).unwrap();
     project.edit.annotations.push(serde_json::from_str(r##"{
@@ -120,7 +121,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
                 .success()
         );
     }
-    let path = Project::create(folder.path(), 40, 20, (320, 180), true, true)
+    let path = Project::create(folder.path(), 40, 20, (320, 180), true, true, false)
         .unwrap()
         .canonicalize()
         .unwrap();
@@ -145,6 +146,7 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         start: 30,
         end: 40,
         muted: true,
+        system_muted: false,
         hidden: true,
     });
     project.save(&path).unwrap();
@@ -244,6 +246,34 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         .stdout;
     assert!(samples[2000..40000].iter().any(|&v| v != 0));
     assert!(samples[60000..90000].iter().all(|&v| v == 0));
+    // Independent sources can alternate, mix, or stand alone.
+    fs::copy(folder.path().join(AUDIO), folder.path().join(SYSTEM)).unwrap();
+    loaded.system = true;
+    loaded.edit.clips[0].system_muted = true;
+    let mix = folder.path().join("mix.mp4");
+    export::render(&loaded, &path, &mix, Format::Mp4, &layers).unwrap();
+    let mixed = ffmpeg()
+        .args(["-v", "error", "-i"])
+        .arg(&mix)
+        .args(["-ac", "1", "-f", "s16le", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    assert!(mixed[2000..40000].iter().any(|&v| v != 0));
+    assert!(mixed[60000..90000].iter().any(|&v| v != 0));
+    loaded.audio = false;
+    export::render(&loaded, &path, &mix, Format::Mp4, &layers).unwrap();
+    let playback = ffmpeg()
+        .args(["-v", "error", "-i"])
+        .arg(&mix)
+        .args(["-ac", "1", "-f", "s16le", "-"])
+        .output()
+        .unwrap()
+        .stdout;
+    assert!(playback[2000..40000].iter().all(|&v| v == 0));
+    assert!(playback[60000..90000].iter().any(|&v| v != 0));
+    loaded.system = false;
+    loaded.audio = true;
     loaded.edit.frame_crop = Some(crate::Region {
         x: 10,
         y: 20,

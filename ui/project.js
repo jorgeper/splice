@@ -8,6 +8,7 @@ const $ = id => document.getElementById(id);
 const screen = $("screen");
 const camera = $("camera");
 const audio = $("audio");
+const system = $("system");
 const pip = $("pip");
 const ink = $("ink");
 let annotating = false, showSource = false;
@@ -70,6 +71,7 @@ function showClipMenu(event, media) {
     [$("delete").textContent, () => cut(false), $("delete").disabled]
   ];
   if (media === audio) actions.push([active.clip.muted ? "Unmute clip" : "Mute clip", () => $("mute").click()]);
+  if (media === system) actions.push([active.clip.systemMuted ? "Unmute computer" : "Mute computer", () => $("muteSystem").click()]);
   if (media === camera) actions.push([active.clip.hidden ? "Show webcam" : "Hide webcam", () => $("hide").click()]);
   actions.push(["Undo", () => $("undo").click(), !undo.length], ["Redo", () => $("redo").click(), !redo.length]);
   clipMenu(event, actions);
@@ -89,9 +91,9 @@ function timeline() {
     edit.clips.forEach((clip, index) => {
       const button = document.createElement("button");
       const start = offset, count = clip.end - clip.start;
-      const off = (media === audio && clip.muted) || (media === camera && clip.hidden);
+      const off = (media === audio && clip.muted) || (media === system && clip.systemMuted) || (media === camera && clip.hidden);
       const label = document.createElement("span");
-      label.textContent = `${media === screen ? "Screen" : media === audio ? "Audio" : "Webcam"} ${index + 1}${off ? " · Off" : ""}`;
+      label.textContent = `${media === screen ? "Screen" : media === audio ? "Mic" : media === system ? "Computer" : "Webcam"} ${index + 1}${off ? " · Off" : ""}`;
       button.title = `${label.textContent} · ${clock(count)} · Right-click to edit`;
       button.append(document.createElement("canvas"), label);
       button.classList.toggle("off", off);
@@ -169,6 +171,7 @@ function seek(at) {
   const seconds = active.source / project.fps;
   for (const media of tracks) media.currentTime = seconds;
   audio.muted = active.clip.muted;
+  $("muteSystem").checked = system.muted = active.clip.systemMuted;
   pip.hidden = !project.camera || active.clip.hidden;
   if (pip.hidden || $("handles").hidden) selectCamera(false);
   $("mute").checked = active.clip.muted;
@@ -478,6 +481,7 @@ $("corner").onchange = event => {
 };
 $("cameraSize").oninput = event => layout({ ...edit, size: Number(event.target.value) });
 $("cameraSize").onchange = event => change({ ...edit, size: Number(event.target.value) });
+$("muteSystem").onchange = event => clipOption("systemMuted", event.target.checked);
 $("mute").onchange = event => clipOption("muted", event.target.checked);
 $("hide").onchange = event => clipOption("hidden", event.target.checked);
 $("seek").oninput = event => { pause(); seek(Number(event.target.value)); };
@@ -526,12 +530,14 @@ async function open() {
   edit = { ...project.edit, annotations:project.edit.annotations.map(readMark) };
   ink.width = project.width;
   ink.height = project.height;
+  $("playback").hidden = !project.system;
   $("mic").hidden = !project.audio;
   $("editCamera").hidden = $("position").hidden = $("webcam").hidden = !project.camera;
   if (project.camera) tracks.push(camera);
   if (project.audio) tracks.push(audio);
+  if (project.system) tracks.push(system);
   await Promise.all(tracks.map(media => new Promise((resolve, reject) => {
-    const file = `${media.id}.${media === audio ? "m4a" : "mp4"}`;
+    const file = `${media.id}.${media === audio || media === system ? "m4a" : "mp4"}`;
     media.onloadedmetadata = resolve;
     media.onerror = () => {
       const message = `Unable to play ${file}: ${media.error?.message || "check the recording and media codecs"}`;

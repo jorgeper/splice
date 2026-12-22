@@ -40,6 +40,7 @@
     </div>
     <canvas id="ink" aria-label="Draw on the video"></canvas>
     <div id="cropGuide" hidden></div>
+    <audio id="system" preload="auto"></audio>
     <audio id="audio" preload="auto"></audio>
   </div></div>
   <section id="options" aria-label="Annotation options" hidden></section>
@@ -65,7 +66,8 @@
   </div>
   <div class="row">
     <strong id="clip"></strong>
-    <label id="mic" hidden><input type="checkbox" id="mute"> Mute clip</label>
+    <label id="mic" hidden><input type="checkbox" id="mute"> Mute mic</label>
+    <label id="playback" hidden><input type="checkbox" id="muteSystem"> Mute computer</label>
     <label id="webcam" hidden><input type="checkbox" id="hide"> Hide webcam in clip</label>
     <span class="spacer"></span>
     <div id="cameraTools" class="row" hidden>

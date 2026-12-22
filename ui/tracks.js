@@ -23,7 +23,7 @@ export function paintStrips(clips) {
       const w = canvas.width = Math.max(1, Math.round(canvas.clientWidth * devicePixelRatio));
       const h = canvas.height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio));
       const ctx = canvas.getContext("2d");
-      if (lane.dataset.track === "audio") {
+      if (lane.dataset.track === "audio" || lane.dataset.track === "system") {
         const scale = image.width / frames;
         ctx.drawImage(image, start * scale, 0, (end - start) * scale, image.height, 0, 0, w, h);
       } else {

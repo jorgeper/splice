@@ -30,6 +30,7 @@ pub fn supported_fps(fps: u32) -> bool {
 }
 pub const SCREEN: &str = "screen.mp4";
 pub const CAMERA: &str = "camera.mp4";
+pub const SYSTEM: &str = "system.m4a";
 pub const AUDIO: &str = "audio.m4a";
 const FILE: &str = "project.splice";
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
@@ -131,6 +132,8 @@ pub struct Clip {
     start: u32,
     end: u32,
     muted: bool,
+    #[serde(default, rename = "systemMuted")]
+    system_muted: bool,
     hidden: bool,
 }
 
@@ -158,6 +161,8 @@ pub struct Project {
     height: u32,
     camera: bool,
     audio: bool,
+    #[serde(default)]
+    system: bool,
     edit: Edit,
 }
 
@@ -169,6 +174,7 @@ impl Project {
         size: (u32, u32),
         camera: bool,
         audio: bool,
+        system: bool,
     ) -> Result<PathBuf, String> {
         let path = folder.join(FILE);
         let project = Self {
@@ -179,11 +185,13 @@ impl Project {
             height: size.1,
             camera,
             audio,
+            system,
             edit: Edit {
                 clips: vec![Clip {
                     start: 0,
                     end: frames,
                     muted: false,
+                    system_muted: false,
                     hidden: false,
                 }],
                 x: 97,
@@ -281,6 +289,7 @@ impl Project {
             Some(SCREEN),
             self.camera.then_some(CAMERA),
             self.audio.then_some(AUDIO),
+            self.system.then_some(SYSTEM),
         ]
         .into_iter()
         .flatten()
@@ -495,7 +504,7 @@ pub fn stream(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Resp
         .and_then(|p| p.get(ctx.webview_label()).cloned());
     let name = request.uri().path().trim_start_matches('/');
     let file = path
-        .filter(|_| matches!(name, SCREEN | CAMERA | AUDIO))
+        .filter(|_| matches!(name, SCREEN | CAMERA | AUDIO | SYSTEM))
         .map(|p| p.with_file_name(name))
         .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
         .and_then(|p| File::open(p).ok());
@@ -517,7 +526,7 @@ fn read_range(
         .header("Cache-Control", "no-store")
         .header(
             "Content-Type",
-            if name == AUDIO {
+            if matches!(name, AUDIO | SYSTEM) {
                 "audio/mp4"
             } else {
                 "video/mp4"

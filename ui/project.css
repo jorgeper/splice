@@ -65,6 +65,7 @@ video { display: block; width: 100%; height: 100%; }
   background: #294b86; color: white;
 }
 .lane.camera button { background: #694898; }
+.lane.system button { background: #245663; }
 .lane.audio button { background: #146756; }
 .lane canvas { width: 100%; height: 100%; display: block; opacity: .86; }
 .lane button span {
@@ -98,6 +99,7 @@ footer { justify-content: space-between; border-top: 1px solid var(--t-hair); co
 #status { overflow-wrap: anywhere; max-height: 54px; overflow: auto; user-select: text; }
 #status.error { color: var(--t-text); font-weight: 600; }
 @media (max-width: 930px) {
+  #editor > .row { flex-wrap: wrap; }
   #position { font-size: 0; }
   #corner { font-size: 12px; }
   #cameraSize { width: 62px; }

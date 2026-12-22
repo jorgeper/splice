@@ -4,6 +4,8 @@
 <dict>
     <key>NSCameraUsageDescription</key>
     <string>Record the webcam track when you choose a camera for a video project.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Record playback from this computer when you choose Computer audio for a video project.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Record narration when you choose an audio input for a video project.</string>
 </dict>
