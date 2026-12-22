@@ -1,3 +1,4 @@
+import { connectAgent } from "./agent.js";
 import { pose } from "./motion.js";
 const { invoke } = window.__TAURI__.core;
 const $ = selector => document.querySelector(selector);
@@ -8,6 +9,7 @@ let video, frame = 0;
 const base = new Image();
 const options = $("#options");
 let layers = [];
+let revision = 0, exportStatus = "idle";
 const past = [];
 let selectedId = null;
 let nextId = 1;
@@ -244,6 +246,13 @@ function graphite(mark) {
 }
 
 export function draw(mark, ctx = canvas.getContext("2d")) {
+  if (mark.aiOnly) {
+    ctx.save();
+    ctx.globalAlpha *= .75;
+    draw({...mark, aiOnly:false, color:"#168aff"}, ctx);
+    ctx.restore();
+    return;
+  }
   const { a, b, color, size } = mark;
   const r = bounds(a,b);
   ctx.save();
@@ -358,7 +367,8 @@ export function attachVideo(callbacks) {
       render();
     },
     get selected() { return canvas.classList.contains("drawing") ? selectedMark() : null; },
-    get drawing() { return !!(draft || dragEdit); },
+    get drawing() { return !!(draft || dragEdit || widthPreview); },
+    nextId:()=>nextId,
     replace
   };
 }
@@ -369,8 +379,8 @@ function render() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const selected = canvas.classList.contains("drawing") ? selectedMark() : null;
     for (const mark of layers) {
-      if (!visible(mark)) continue;
-      const fade = mark.fade && mark.id !== selected?.id ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
+      if (!visible(mark) || (mark.aiOnly && !canvas.classList.contains("drawing"))) continue;
+      const fade = !mark.aiOnly && mark.fade && mark.id !== selected?.id ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
       ctx.globalAlpha = fade ? Math.min(1, (frame - mark.start) / fade, (mark.end - frame) / fade) : 1;
       const current = preview(atFrame(mark));
       ctx.globalAlpha *= current.opacity ?? 1;
@@ -389,7 +399,7 @@ function render() {
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.save(); ctx.translate(-viewport.x,-viewport.y);
   ctx.drawImage(base,0,0);
-  for (const mark of layers) if (mark.type !== "crop") draw(preview(mark));
+  for (const mark of layers) if (mark.type !== "crop" && !(busy && mark.aiOnly)) draw(preview(mark));
   if (draft) draw(draft);
   const selected = selectedMark();
   if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? widthPreview ?? selected);
@@ -416,6 +426,7 @@ function selectedMark() {
 }
 function commit(next) {
   if (isVideo) return video.commit(next, selectedId);
+  revision++;
   past.push(layers);
   layers = next;
   future.length = 0;
@@ -437,6 +448,7 @@ function changeHistory(redo) {
   const from = redo ? future : past;
   if (!from.length) return;
   (redo ? past : future).push(layers);
+  revision++;
   layers = from.pop();
   if (!selectedMark()) selectedId = null;
   syncInspector();
@@ -635,12 +647,16 @@ function syncInspector() {
   $("#weightValue").value=String(current.weight);
   const brush = current.brush ?? "fineliner";
   $("#brush").value=brush;
+  $("#aiOnly").checked=!!mark?.aiOnly;
+  if (document.activeElement!==$("#guideNote")) $("#guideNote").value=mark?.guideNote ?? "";
   $("#smooth").checked=Boolean(current.smooth);
   $("#lineStyle").value=current.style;
   $("#ends").value=current.ends;
   $("#shape").value=current.shape ?? "classic";
   const fields = {
-    color: !["crop","redact","select"].includes(type),
+    guideNote: !!mark?.aiOnly,
+    aiOnly: !!mark && !["crop","redact"].includes(type),
+    color: !mark?.aiOnly && !["crop","redact","select"].includes(type),
     size: !["crop","redact","highlight","select"].includes(type),
     shape: type === "arrow" && brush === "fineliner",
     brush: hasStroke(type),
@@ -679,6 +695,19 @@ function resized(mark, weight) {
   const size=mark.size*weight/mark.weight;
   return isVideo ? Math.min(256, Math.max(1, Math.round(size))) : size;
 }
+$("#aiOnly").onchange=event=>{
+  // A guide applies to the entire mark, even between keyframes.
+  if (!selectedMark() || busy || dragEdit || draft) return;
+  commit(layers.map(m => m.id === selectedId ? {...m,aiOnly:event.target.checked,guideNote:""} : m));
+};
+$("#guideNote").onkeydown=event=>{
+  if (event.key==="Enter") event.target.blur();
+};
+window.addEventListener("blur",()=>$("#guideNote").blur());
+$("#guideNote").onchange=event=>{
+  if (!selectedMark()?.aiOnly || busy || dragEdit || draft) return;
+  commit(layers.map(m => m.id===selectedId ? {...m,guideNote:event.target.value} : m));
+};
 $("#color").onchange=event=>setProperty("color",event.target.value);
 $("#size").oninput=event=>{
   const weight=Number(event.target.value);
@@ -892,13 +921,16 @@ $("#cancelText").onclick = () => $("#entry").close();
 async function exportImage(action) {
   if (busy || draft || dragEdit || !viewport) return;
   busy = true;
+  exportStatus = "pending";
   $("#copy").disabled = $("#save").disabled = true;
   try {
     render();
     const blob = await new Promise((resolve,reject) => canvas.toBlob(value => value ? resolve(value) : reject(Error("Could not encode PNG.")),"image/png"));
     const result = await invoke("export_image",await blob.arrayBuffer(),{headers:{"x-splice-action":action}});
+    exportStatus = result ? "saved" : "canceled";
     $("#status").textContent = result || instructions[tool];
   } catch (err) {
+    exportStatus = "failed";
     $("#status").textContent = String(err);
   } finally {
     busy = false;
@@ -913,7 +945,7 @@ if (!isVideo) {
   $("#save").onclick = () => exportImage("save");
 }
 document.addEventListener("keydown",event => {
-  if (isVideo || $("#entry").open || !(event.metaKey || event.ctrlKey)) return;
+  if (isVideo || $("#entry").open || event.target=== $("#guideNote") || !(event.metaKey || event.ctrlKey)) return;
   switch (event.key.toLowerCase()) {
     case "z": event.preventDefault(); changeHistory(event.shiftKey); break;
     case "y": event.preventDefault(); changeHistory(true); break;
@@ -929,6 +961,37 @@ if (!isVideo) (async () => {
     url = URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
     base.src = url; await base.decode();
     render(); canvas.hidden = false;
+    connectAgent({
+      state:()=>({width:base.naturalWidth,height:base.naturalHeight,revision,exportStatus,
+        annotations:layers.filter(m=>m.type!=="crop"),selectedId,
+        crop:{x:viewport.x,y:viewport.y,width:viewport.w,height:viewport.h},
+        undo:!!past.length,redo:!!future.length}),
+      busy:()=>busy || draft || dragEdit || widthPreview,
+      error:e=>{ $("#status").textContent = String(e); },
+      nextId:()=>nextId,
+      history:action=>changeHistory(action==="redo"),
+      export:()=>exportImage("save"),
+      paint(ctx,at,overlays) {
+        ctx.drawImage(base,0,0);
+        if (overlays!=="none") for (const mark of layers) {
+          if (mark.type!=="crop" && (!mark.aiOnly || overlays==="all")) draw(mark,ctx);
+        }
+      },
+      commit(result) {
+        selectedId = result.id ?? null;
+        if (result.id===nextId) nextId++;
+        commit([...layers.filter(m=>m.type==="crop"),...result.layers]);
+      },
+      crop(rect) {
+        const next = layers.filter(m=>m.type!=="crop");
+        if (rect) {
+          const {x,y,width,height} = rect;
+          next.push({id:nextId++,type:"crop",a:{x,y},b:{x:x+width,y:y+height}});
+        }
+        selectedId = null;
+        commit(next);
+      }
+    });
     syncInspector();
     $("#copy").disabled = $("#save").disabled = false;
     $("#status").textContent = instructions[tool];

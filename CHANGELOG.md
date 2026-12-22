@@ -6,6 +6,8 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Share one screenshot or video editor with a local agent to edit marks, animate motion, cut clips and prepare exports. Draw blue AI-only guides with notes that stay out of copied images and finished videos.
+
 - Drag the video setup panel out of the way and monitor microphone and computer levels separately beside Stop.
 - Zoom and scroll the timeline, balance microphone and computer volume during playback, and add 20 original sound effects.
 - Animate video annotations with keyframes and 12 motion options. Add timed fades, crossfades, color effects and adjustable zoom that follows the recorded pointer.

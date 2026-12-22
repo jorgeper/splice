@@ -15,6 +15,8 @@ document.getElementById("options").innerHTML = `
   <label>Line <select id="lineStyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
   <label>Ends <select id="ends"><option value="tip">Single</option><option value="both">Double</option><option value="none">None</option></select></label>
   <label>Number <input id="numberValue" type="number" min="1" step="1"></label>
+  <label class="smooth-option" title="Blue guide for the agent. Excluded from copies and exports."><input id="aiOnly" type="checkbox"> AI only</label>
+  <label class="smooth-option">Note <input id="guideNote" type="text" maxlength="500" placeholder="What should the agent do?"></label>
   <div id="layerActions" role="group" aria-label="Layer actions" hidden>
     <button type="button" id="editText" class="t-btn small icon quiet" aria-label="Edit text" title="Edit text"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#edit"></use></svg></button>
     <button type="button" id="backward" class="t-btn small icon quiet" aria-label="Send backward" title="Send backward"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#send-to-back"></use></svg></button>

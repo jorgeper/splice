@@ -32,6 +32,10 @@ The first time Splice starts, a walkthrough explains how it works and sets it up
 
 To remove Splice, choose **Uninstall Splice…** from its menu. On Windows that starts the uninstaller, which is also in **Settings › Apps › Installed apps** and can delete Splice's settings too. On a Mac, Splice moves itself to the Trash and removes its settings, its login item and its Screen Recording permission. Your screenshots are always kept.
 
+## Edit with an agent
+
+[Install the Splice MCP server and skills](agent/README.md) for Codex, GitHub Copilot CLI or Claude Code. Share one editor at a time and use blue **AI only** guides to show the agent where to work.
+
 ## Try the prototype
 
 To build Splice from source, install Bun and run `bun install --frozen-lockfile` in the checkout first. Cargo bundles Tofu v0.8.0, its fonts, and toolbar icons into the app for offline use.

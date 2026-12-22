@@ -7,7 +7,7 @@ export function readMark(saved, index) {
   const {tool, start, end, size, color, text, fade, appearance} = saved;
   const [a, ...points] = saved.points.map(([x,y]) => ({x,y}));
   const mark = {
-    keys:saved.keys ?? [], id:index+1, type:tool, a, b:points.at(-1) ?? a, start, end, size, color,
+    aiOnly:!!saved.aiOnly, guideNote:saved.guideNote ?? "", keys:saved.keys ?? [], id:index+1, type:tool, a, b:points.at(-1) ?? a, start, end, size, color,
     fade: tool !== "redact" && fade,
     weight:Math.min(16,size), style:"solid", smooth:true, shape:"classic",
     brush:tool === "pen" ? "ink" : "fineliner", ends:tool === "arrow" ? "tip" : "none",
@@ -21,7 +21,7 @@ export function readMark(saved, index) {
 export function saveMark(mark) {
   const {type, start, end, fade, weight, style, smooth, shape, brush, ends, number} = mark;
   const {size,color,points} = geometry(mark);
-  return {tool:type, start, end, size, color, text:mark.value ?? "", fade, keys:mark.keys ?? [],
+  return {aiOnly:!!mark.aiOnly, guideNote:mark.guideNote ?? "", tool:type, start, end, size, color, text:mark.value ?? "", fade, keys:mark.keys ?? [],
     points, appearance:{weight, style, smooth, shape, brush, ends, number}};
 }
 
@@ -36,7 +36,7 @@ export async function layers(marks, width, height, progress) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   const images = [];
-  for (const [i,mark] of marks.entries()) {
+  for (const [i,mark] of marks.filter(m => !m.aiOnly).entries()) {
     const animated = !!mark.keys?.length;
     const count = animated ? mark.end-mark.start : 1;
     // A moving patch needs a fixed origin and dimensions across frames.

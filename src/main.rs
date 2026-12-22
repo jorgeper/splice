@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod agent;
 mod editor;
 mod platform;
 mod project;
@@ -353,6 +354,12 @@ fn on_menu(app: &AppHandle, id: &str) {
 }
 fn main() {
     tauri::Builder::default()
+        .manage(agent::Shares::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                agent::disconnect(window);
+            }
+        })
         .manage(Session::default())
         .manage(editor::Editors::default())
         .manage(Last::default())
@@ -366,6 +373,9 @@ fn main() {
             None,
         ))
         .invoke_handler(tauri::generate_handler![
+            agent::agent_share,
+            agent::agent_unshare,
+            agent::agent_reply,
             freeze,
             reveal,
             finish,

@@ -56,6 +56,8 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
             && project.edit.sounds.is_empty()
     );
     project.edit.annotations.push(Annotation {
+        ai_only: true,
+        guide_note: "Start here".into(),
         tool: Tool::Text,
         start: 10,
         end: 20,
@@ -74,9 +76,16 @@ fn older_projects_accept_crops_and_annotations_only_within_the_edited_timeline()
     project.edit.crop.left = 0;
     project.edit.annotations[0].end = 21;
     assert!(project.save(&path).is_err());
-    let loaded = Project::load(&path).unwrap();
+    let mut loaded = Project::load(&path).unwrap();
+    assert_eq!(loaded.version, 2);
+    assert!(loaded.edit.annotations[0].ai_only);
+    assert_eq!(loaded.edit.annotations[0].guide_note, "Start here");
+    assert_eq!(loaded.edit.output_marks().count(), 0);
     assert_eq!(loaded.edit.crop.left, 40);
     assert_eq!(loaded.edit.annotations[0].text, "Click here");
+    loaded.edit.annotations.clear();
+    loaded.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap().version, 1);
 }
 
 #[test]
@@ -202,6 +211,8 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
         (9, 11, false, [255, 0, 0, 255]),
     ] {
         loaded.edit.annotations.push(Annotation {
+            ai_only: false,
+            guide_note: String::new(),
             tool: Tool::Box,
             start,
             end,
@@ -223,6 +234,9 @@ fn preview_tracks_and_export_cuts_with_cropped_camera_audio_and_timed_layers() {
             png: png.into_inner(),
         });
     }
+    let mut guide = loaded.edit.annotations[1].clone();
+    guide.ai_only = true;
+    loaded.edit.annotations.insert(0, guide);
     export::render(&loaded, &path, &result, Format::Mp4, &layers, None).unwrap();
     let probe = |p: &Path| {
         let out = Command::new("ffprobe")

@@ -20,7 +20,7 @@ function cursorAt(points, source) {
   return [a[1]+t*(b[1]-a[1]),a[2]+t*(b[2]-a[2])];
 }
 
-function composite(ctx, project, edit, at, screen, camera, ink) {
+export function composite(ctx, project, edit, at, screen, camera, ink, overlays="output") {
   const {width:w,height:h} = project;
   if (screen.readyState < 2) return;
   ctx.drawImage(screen,0,0,w,h);
@@ -31,16 +31,32 @@ function composite(ctx, project, edit, at, screen, camera, ink) {
   }
   if (ink) {
     if (!ink.hidden) ctx.drawImage(ink,0,0);
-  } else {
+  } else if (overlays!=="none") {
     for (const mark of edit.annotations) {
-      if (at < mark.start || at >= mark.end) continue;
+      if ((mark.aiOnly && overlays!=="all") || at < mark.start || at >= mark.end) continue;
       const current = pose(mark,at,w,h);
-      const fade = mark.fade ? Math.min(4,Math.floor((mark.end-mark.start-1)/2)) : 0;
+      const fade = !mark.aiOnly && mark.fade ? Math.min(4,Math.floor((mark.end-mark.start-1)/2)) : 0;
       ctx.globalAlpha = (current.opacity ?? 1)*(fade ? Math.min(1,(at-mark.start)/fade,(mark.end-at)/fade) : 1);
       draw(current,ctx);
     }
     ctx.globalAlpha = 1;
   }
+}
+
+// Seek detached copies so an agent can sample motion without moving the playhead.
+export async function sampleTracks(project,edit,at,screen,camera) {
+  const source = locate(edit.clips,at).source;
+  return Promise.all([screen,...(project.camera ? [camera] : [])].map(media =>
+    new Promise((resolve,reject) => {
+      const copy = document.createElement("video");
+      const timer = setTimeout(()=>reject(Error("Timed out decoding frame.")),10000);
+      copy.muted = true;
+      copy.crossOrigin = "anonymous";
+      copy.onseeked = () => { clearTimeout(timer); resolve(copy); };
+      copy.onerror = () => { clearTimeout(timer); reject(Error("Could not decode frame.")); };
+      copy.onloadedmetadata = () => { copy.currentTime = (source+.25)/project.fps; };
+      copy.src = media.src;
+    })));
 }
 
 // Hold the last retained frame at a cut. A dissolve never borrows deleted
@@ -50,17 +66,8 @@ export function previewEffects(output, screen, camera, ink, refresh) {
   const still = document.createElement("canvas");
   let prior, pending;
   async function freeze(project,edit,at) {
-    const source = locate(edit.clips,at).source;
     const token = pending = {edit,at};
-    const [video,cam] = await Promise.all([screen,...(project.camera ? [camera] : [])].map(media =>
-      new Promise((resolve,reject) => {
-        const copy = document.createElement("video");
-        copy.muted = true;
-        copy.onseeked = () => resolve(copy);
-        copy.onerror = () => reject(new Error("Couldn't preview the transition."));
-        copy.onloadedmetadata = () => { copy.currentTime = (source+.25)/project.fps; };
-        copy.src = media.src;
-      })));
+    const [video,cam] = await sampleTracks(project,edit,at,screen,camera);
     if (pending !== token) return;
     still.width = project.width;
     still.height = project.height;

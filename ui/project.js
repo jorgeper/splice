@@ -1,9 +1,12 @@
-import { length, locate, slice, remove, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
+import { trackGuide } from "./tracking.js";
+import { connectAgent } from "./agent.js";
+import { checkRange, editVideo } from "./agent-edit.js";
+import { length, locate, remove, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
 import { timelineView } from "./timeline-view.js";
 import { curves, keyAt, retime } from "./motion.js";
 import { mixer, sounds, samples } from "./sounds.js";
-import { effects, previewEffects } from "./effects.js";
+import { effects, previewEffects, sampleTracks, composite } from "./effects.js";
 import { readMark, saveMark, layers, asset } from "./annotations.js";
 import { prepare, offerUpload } from "./youtube.js";
 import { attachVideo } from "./editor.js";
@@ -23,7 +26,7 @@ let project, edit, active, drag;
 let frame = 0, markIn = null, markOut = null;
 let playing = false, exporting = false;
 let saving = Promise.resolve();
-let revision = 0;
+let revision = 0, exportStatus = "idle";
 const mix = mixer({micGain:audio,systemGain:system});
 const renderEffects = previewEffects($("transition"),screen,camera,ink,paintEffects);
 function paintEffects() {
@@ -277,7 +280,7 @@ function apply(next, at) {
   timeline();
   clearMarks();
   seek(at);
-  save();
+  return save();
 }
 function change(next, at = frame) {
   if (exporting) return;
@@ -292,13 +295,13 @@ function change(next, at = frame) {
   undo.push({ edit, frame });
   if (undo.length > 100) undo.shift();
   redo.length = 0;
-  apply(next, at);
+  return apply(next, at);
 }
 function history(from, to) {
   if (!from.length || exporting) return;
   to.push({ edit, frame });
   const previous = from.pop();
-  apply(previous.edit, previous.frame);
+  return apply(previous.edit, previous.frame);
 }
 function split() {
   if ($("split").disabled) return;
@@ -307,10 +310,8 @@ function split() {
 function cut(keep) {
   if ($(keep ? "keep" : "delete").disabled) return;
   const [from, to] = marked() ? range() : [active.offset, active.end];
-  const clips = (keep ? slice : remove)(edit.clips, from, to);
-  const trim = items => cutAnnotations(items,from,to,keep,project.width,project.height);
-  change({ ...edit, clips, annotations:trim(edit.annotations), sounds:trim(edit.sounds),
-    effects:trim(edit.effects).filter(e => e.kind !== "dissolve" || e.start > 0) }, keep ? 0 : from);
+  const next = editVideo(edit,"timeline",{start:from,end:to,action:keep?"keep":"delete"},project);
+  change(next,keep ? 0 : from);
 }
 function clipOption(key, value) {
   const next = {...edit, clips:edit.clips.map(c=>({...c}))};
@@ -348,6 +349,11 @@ function noteTrack(track) {
     const button = document.createElement("button");
     if (notes) button.style.borderLeft = `4px solid ${mark.type === "redact" ? "#000" : mark.color}`;
     button.textContent = mark.value || names[mark.type] || `Number ${mark.number}`;
+    if (mark.aiOnly) {
+      button.style.borderLeftColor = "#69bdff";
+      button.style.background = "#1253a1";
+      button.textContent = "AI / " + (mark.guideNote || button.textContent);
+    }
     if (notes) button.dataset.id = mark.id;
     else {
       button.textContent = track === "sounds" ? "♫ " + sounds[mark.kind][0] : "FX · " + effects[mark.kind];
@@ -513,6 +519,7 @@ async function publish(format) {
   if (exporting) return;
   pause();
   exporting = true;
+  exportStatus = "pending";
   selectCamera(false);
   document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = true;
   try {
@@ -524,9 +531,11 @@ async function publish(format) {
     }
     status("Exporting…");
     const result = await invoke("project_export", { format, layers: images });
+    exportStatus = result ? "saved" : "canceled";
     status(result ? `Exported ${result.file}` : "Export canceled");
     if (result && format.youtube) offerUpload(result);
   } catch (e) {
+    exportStatus = "failed";
     failed(e);
   } finally {
     await invoke("project_asset",new Uint8Array()).catch(failed);
@@ -779,6 +788,15 @@ $("insert").onclick = () => {
 $("removeFx").onclick = () => change({...edit,[fxTrack]:edit[fxTrack].filter(e=>e!==selectedFx)});
 $("useRange").onclick = () => { const [start,end] = range(); updateFx({start,end}); };
 
+function agentChange(next,at) {
+  if (JSON.stringify(edit)===JSON.stringify(next)) return;
+  const snapshot = {...project,edit:{...next,annotations:next.annotations.map(saveMark)}};
+  if (new Blob([JSON.stringify(snapshot)]).size>4*1024*1024) throw Error("Project too large. Use fewer keys or points.");
+  const pending = change(next,at);
+  if (!pending) throw Error($("status").textContent);
+  return pending;
+}
+
 async function open() {
   document.body.inert = true;
   project = await invoke("project_info");
@@ -812,6 +830,64 @@ async function open() {
   timeline();
   seek(0);
   document.body.inert = false;
+  connectAgent({
+    state:()=>({...edit,revision,frame,playing,exportStatus,selectedId:editor.selected?.id,
+      selection:marked()?range():null,undo:!!undo.length,redo:!!redo.length,
+      width:project.width,height:project.height,duration:duration(),fps:project.fps,
+      audio:project.audio,system:project.system,camera:project.camera,pointer:!!project.cursor.length}),
+    busy:()=>exporting || preparing || drag || editor.drawing,
+    error:failed, nextId:editor.nextId,
+    history:action=>action==="undo" ? history(undo,redo) : history(redo,undo),
+    export:publish,
+    crop:rect=>agentChange({...edit,frameCrop:rect??null}),
+    commit({layers,id,at}) {
+      const result = agentChange({...edit,annotations:layers},at);
+      if (id) annotate(true,id);
+      return result;
+    },
+    track(args) {
+      const snapshot = edit, session = this.session;
+      const deadline = performance.now()+22000;
+      return trackGuide({...project,duration:duration()},snapshot,args,async (ctx,at)=>{
+        if (performance.now()>deadline) throw Error("Try fewer samples.");
+        if (snapshot!==edit || session!==this.session) throw Error("Editor changed. Read state again.");
+        await this.paint(ctx,at,"none");
+      });
+    },
+    async paint(ctx,at,overlays) {
+      const snapshot = edit;
+      const [video,cam] = await sampleTracks(project,snapshot,at,screen,camera);
+      try {
+        if (video.readyState<2 || (cam && cam.readyState<2)) throw Error("Frame not decoded.");
+        composite(ctx,project,snapshot,at,video,cam,null,overlays);
+      } finally {
+        for (const track of [video,cam]) if (track) {
+          track.removeAttribute("src");
+          track.load();
+        }
+      }
+    },
+    video(op,args) {
+      if (op==="timeline") {
+        switch (args.action) {
+          case "play": if (!playing) toggle(); return;
+          case "pause": return pause();
+          case "seek":
+            if (!(args.at<=duration())) throw Error("Expected at within duration.");
+            pause(); return seek(args.at);
+          case "select":
+            checkRange(args,duration());
+            pause();
+            markIn = args.start;
+            markOut = args.end;
+            return markers();
+          case "clear": return clearMarks();
+        }
+      }
+      const next = editVideo(edit,op,args,{...project,sounds,effects});
+      return agentChange(next,args.action==="keep" ? 0 : args.start ?? args.at);
+    }
+  });
   status("Changes save automatically · Original tracks are kept");
   for (const media of tracks) {
     loadStrip(media.id, project.frames).then(() => paintStrips(edit.clips)).catch(failed);

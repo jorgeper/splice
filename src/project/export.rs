@@ -121,7 +121,7 @@ fn graph(
         video = "[video]";
     }
     graph.push_str(&format!("{video}select='{keep}',settb=1/{fps},setpts=N"));
-    for (i, (mark, layer)) in edit.annotations.iter().zip(layers).enumerate() {
+    for (i, (mark, layer)) in edit.output_marks().zip(layers).enumerate() {
         let input = 1 + usize::from(camera) + sound.len() + i;
         let start = mark.start;
         let end = mark.end - 1;
@@ -230,7 +230,7 @@ pub(super) fn render(
     layers: &[Layer],
     assets: Option<&Path>,
 ) -> Result<(), String> {
-    if layers.len() != project.edit.annotations.len() {
+    if layers.len() != project.edit.output_marks().count() {
         return Err("The annotation track changed. Please export again.".into());
     }
     let bitrate = match format {
@@ -280,7 +280,7 @@ pub(super) fn render(
             .filter(|p| p.is_file())
             .ok_or("Missing effect data. Please export again.")
     };
-    for (i, (mark, layer)) in project.edit.annotations.iter().zip(layers).enumerate() {
+    for (i, (mark, layer)) in project.edit.output_marks().zip(layers).enumerate() {
         if !mark.keys.is_empty() {
             command
                 .args([

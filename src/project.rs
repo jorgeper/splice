@@ -94,6 +94,14 @@ impl Appearance {
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Annotation {
+    #[serde(default, rename = "aiOnly")]
+    ai_only: bool,
+    #[serde(
+        default,
+        rename = "guideNote",
+        skip_serializing_if = "String::is_empty"
+    )]
+    guide_note: String,
     tool: Tool,
     start: u32,
     end: u32,
@@ -124,6 +132,12 @@ struct Effect {
     start: u32,
     end: u32,
     amount: u32,
+}
+
+impl Edit {
+    fn output_marks(&self) -> impl Iterator<Item = &Annotation> {
+        self.annotations.iter().filter(|mark| !mark.ai_only)
+    }
 }
 
 fn unity() -> u32 {
@@ -216,7 +230,7 @@ impl Project {
         cursor: Vec<[u32; 3]>,
     ) -> Result<PathBuf, String> {
         let path = folder.join(FILE);
-        let project = Self {
+        let mut project = Self {
             version: 1,
             cursor,
             frames,
@@ -251,7 +265,7 @@ impl Project {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if self.version != 1 || !supported_fps(self.fps) {
+        if !matches!(self.version, 1 | 2) || !supported_fps(self.fps) {
             return Err("Unsupported Splice project version or frame rate.".into());
         }
         let edit = &self.edit;
@@ -397,6 +411,8 @@ impl Project {
                         || (matches!(mark.tool, Tool::Redact) && k.ease == "fade")
                 })
                 || mark.text.chars().count() > 500
+                || mark.guide_note.chars().count() > 500
+                || (!mark.ai_only && !mark.guide_note.is_empty())
                 || mark.appearance.as_ref().is_some_and(|a| !a.valid())
                 || match mark.tool {
                     Tool::Text => mark.points.len() != 1 || mark.text.trim().is_empty(),
@@ -407,7 +423,7 @@ impl Project {
                                 Some(1..=9_007_199_254_740_991)
                             )
                     }
-                    Tool::Redact => mark.points.len() != 2 || mark.fade,
+                    Tool::Redact => mark.points.len() != 2 || mark.fade || mark.ai_only,
                     Tool::Arrow | Tool::Box | Tool::Highlight => mark.points.len() != 2,
                     Tool::Pen => !(1..=2048).contains(&mark.points.len()),
                 }
@@ -455,10 +471,17 @@ impl Project {
         Ok(project)
     }
 
-    fn save(&self, path: &Path) -> Result<(), String> {
+    fn save(&mut self, path: &Path) -> Result<(), String> {
         self.validate()?;
         let mut tmp =
             NamedTempFile::new_in(path.parent().ok_or("Missing project folder")?).map_err(error)?;
+        // Older editors would ignore aiOnly and burn guides into the video.
+        // Only require the newer reader while the project contains guides.
+        self.version = if self.edit.annotations.iter().any(|m| m.ai_only) {
+            2
+        } else {
+            1
+        };
         serde_json::to_writer(&mut tmp, self).map_err(error)?;
         if tmp.as_file().metadata().map_err(error)?.len() > MAX_BYTES {
             return Err("Too much drawing data to save this project.".into());

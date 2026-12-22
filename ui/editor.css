@@ -44,18 +44,22 @@ body {
   #options { transition: none; }
 }
 #options label { gap: var(--t-1); white-space: nowrap; }
-#options select, #numberValue {
+#options select, #numberValue, #guideNote {
   font: inherit; color: var(--t-text); background: var(--t-surface-2);
   border: 1px solid var(--t-hair); border-radius: var(--t-r-sm); padding: 2px;
 }
 #color { width: 24px; height: 22px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 #size { width: 62px; margin: 0; }
 #weightValue { min-width: 2ch; }
+#guideNote { width: 24ch; }
 #numberValue { width: 5ch; }
 #layerActions { border-inline-start: 1px solid var(--t-hair); padding-inline-start: var(--t-1); }
 #layerActions .tool-icon { width: 16px; height: 16px; }
 #stage { position: relative; min-height: 0; display: grid; place-items: center; grid-template: minmax(0,1fr) / minmax(0,1fr); overflow: hidden; padding: var(--t-4); background: var(--t-desk); }
 #stage canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; cursor: crosshair; touch-action: none; -webkit-user-select: none; user-select: none; }
+#agent { flex-shrink: 0; }
+#share { max-width: min(440px, 90vw); }
+#share p { margin: var(--t-3) 0; }
 footer { justify-content: space-between; gap: var(--t-2); padding: var(--t-1) var(--t-3); border-top: 1px solid var(--t-hair); color: var(--t-muted); font-size: var(--t-text-xs); }
 output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #caption { margin-top: var(--t-2); resize: vertical; }

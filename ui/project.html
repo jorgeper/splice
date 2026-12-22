@@ -114,7 +114,7 @@
     </label>
   </div>
 </section>
-<footer><span id="status" role="status">Opening project…</span><output id="marks"></output></footer>
+<footer><button type="button" id="agent" disabled aria-pressed="false" class="t-btn small quiet">Agent</button><span id="status" role="status">Opening project…</span><output id="marks"></output></footer>
 <div id="clipMenu" popover aria-label="Timeline actions"></div>
 <dialog class="t-dialog" id="prepare" aria-labelledby="prepareTitle">
   <h2 class="t-dialog-title" id="prepareTitle">Prepare for YouTube</h2>
@@ -161,6 +161,14 @@
       <button type="button" class="t-btn quiet" id="dismiss">Done</button>
       <button class="t-btn primary" id="send">Sign in &amp; upload privately</button>
     </div>
+  </form>
+</dialog>
+<dialog class="t-dialog" id="share" aria-labelledby="shareTitle">
+  <form method="dialog">
+    <h2 class="t-dialog-title" id="shareTitle">Share this editor with local agents?</h2>
+    <p>Apps running as you can read the full image or video, including cropped and redacted areas, and make edits. Your agent may send frames and notes to its AI provider.</p>
+    <p>Access ends when you disconnect or close this editor.</p>
+    <div class="t-dialog-acts"><button class="t-btn" value="cancel">Cancel</button><button class="t-btn primary" value="share">Share editor</button></div>
   </form>
 </dialog>
 <dialog class="t-dialog" id="entry"><form method="dialog">
