@@ -26,6 +26,7 @@ pub async fn movie_test(
     generation: u64,
     id: String,
     camera: bool,
+    system: bool,
     frames: Channel<Response>,
 ) -> Result<(), String> {
     if window.label() != "capture" || !window.is_visible().map_err(error)? {
@@ -39,6 +40,11 @@ pub async fn movie_test(
         };
         if canceled() {
             return Ok(());
+        }
+        if system {
+            return super::system::test(&id, canceled, |level| {
+                frames.send(Response::new(vec![level])).map_err(error)
+            });
         }
         let mut cmd = ffmpeg();
         cmd.args(["-v", "error", "-nostdin"]);

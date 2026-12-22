@@ -9,7 +9,11 @@
 <canvas id="self" width="320" height="180" hidden aria-label="Live webcam monitor" title="Drag to move the recording controls"></canvas>
 <main class="recorder" role="toolbar" aria-label="Recording">
   <span class="t-dot danger live" aria-hidden="true"></span>
-  <span id="timer" role="timer">Starting…</span>
+  <div id="elapsed">
+    <span id="timer" role="timer">Starting…</span>
+    <meter hidden id="system-level" min="0" max="100" value="0" aria-label="Computer audio level"></meter>
+    <small hidden id="silent">No signal</small>
+  </div>
   <button type="button" class="t-btn small danger" id="stop" disabled title="Stop recording"><svg class="stop-icon" aria-hidden="true"><use href="tofu/icons.svg#square"></use></svg>Stop</button>
 </main>
 <script src="recorder.js"></script>

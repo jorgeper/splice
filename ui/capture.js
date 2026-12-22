@@ -14,6 +14,9 @@ const format = document.querySelector("#format");
 const inputs = document.querySelector("#inputs");
 const source = document.querySelector("#source");
 const audio = document.querySelector("#audio");
+const system = document.querySelector("#system");
+const soundHint = document.querySelector("#sound-hint");
+const testSystem = document.querySelector("#test-system");
 const camera = document.querySelector("#camera");
 const monitorCamera = document.querySelector("#monitor-camera");
 const guide = document.querySelector("#guide");
@@ -94,7 +97,7 @@ window.startCapture = async (captureMode = "screenshot") => {
   clearFrame();
   document.body.classList.remove("guiding");
   box.hidden = true;
-  document.querySelector("#system").checked = false;
+  system.value = "";
   mode = captureMode === "movie" ? "recording" : captureMode;
   format.value = captureMode === "movie" ? "project" : "gif";
   inputs.hidden = true;
@@ -288,8 +291,24 @@ function updateSource() {
   }
 }
 
+function soundDevices(devices, problem) {
+  system.replaceChildren(new Option("Off", ""));
+  for (const [kind, label] of [["output","Playback devices"],["input","Audio inputs and mixes"]]) {
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const [id, name] of devices) {
+      if (id.startsWith(kind + ":")) group.append(new Option(name, id));
+    }
+    if (group.childElementCount) system.append(group);
+  }
+  system.disabled = !devices.length;
+  soundHint.hidden = !system.disabled;
+  soundHint.textContent = problem || "No computer audio devices found. Connect a device and reopen the recorder.";
+  system.title = "";
+}
+
 function testButtons() {
-  for (const [button, select, name] of [[testAudio, audio, "microphone"], [testCamera, camera, "webcam"]]) {
+  for (const [button, select, name] of [[testAudio, audio, "microphone"], [testSystem, system, "computer audio"], [testCamera, camera, "webcam"]]) {
     const active = testing?.select === select;
     button.disabled = !select.value || (!!testing && !active);
     button.textContent = active ? "Stop" : "Test";
@@ -314,11 +333,13 @@ async function stopTest() {
 function testInput(select) {
   if (testing || phase !== "ready" || !select.value) return;
   const video = select === camera;
+  const computer = select === system;
   const current = { select, stopped: false };
   testing = current;
   testButtons();
   check.hidden = false;
-  feedback.textContent = video ? "Opening webcam…" : "Opening microphone…";
+  level.setAttribute("aria-label", computer ? "Computer audio level" : "Microphone level");
+  feedback.textContent = video ? "Opening webcam…" : computer ? "Opening computer audio…" : "Opening microphone…";
   placeToolbar();
   let signal = false;
   const frames = new Channel();
@@ -334,17 +355,23 @@ function testInput(select) {
       level.value = new Uint8Array(data)[0];
       signal ||= level.value > 0;
     }
-    if (first) {
+    if (computer) {
+      feedback.textContent = signal ? "Computer audio detected." : "Listening for 10 seconds. Play sound in your app.";
+    } else if (first) {
       feedback.textContent = video ? "Live preview · 10 seconds" : "Speak into the microphone · 10 seconds";
-      placeToolbar();
     }
+    if (first) placeToolbar();
   };
   current.done = (async () => {
     try {
       const generation = await invoke("movie_test_stop");
       if (current.stopped) return;
-      await invoke("movie_test", { generation, id: select.value, camera: video, frames });
-      feedback.textContent = video ? "Webcam test finished." : signal ? "Microphone signal detected." : "No signal detected. Check mute and input volume.";
+      await invoke("movie_test", { generation, id: select.value, camera: video, system: computer, frames });
+      if (computer) {
+        feedback.textContent = signal ? "Computer audio detected." : "No signal. Play sound and test another playback device or mix.";
+      } else {
+        feedback.textContent = video ? "Webcam test finished." : signal ? "Microphone signal detected." : "No signal detected. Check mute and input volume.";
+      }
     } catch (reason) {
       feedback.textContent = String(reason);
     } finally {
@@ -356,8 +383,17 @@ function testInput(select) {
   })();
 }
 testAudio.onclick = () => testing ? stopTest() : testInput(audio);
+testSystem.onclick = () => testing ? stopTest() : testInput(system);
 testCamera.onclick = () => testing ? stopTest() : testInput(camera);
-audio.onchange = camera.onchange = async () => {
+audio.onchange = camera.onchange = system.onchange = async () => {
+  if (!system.disabled) {
+    const name = system.selectedOptions[0]?.text || "";
+    system.title = name;
+    soundHint.hidden = !system.value;
+    soundHint.textContent = system.value.startsWith("input:")
+      ? `Input · ${name}. If this mix includes your voice, leave Microphone off to avoid echo.`
+      : `All apps playing through ${name}. Play sound and click Test to check the level.`;
+  }
   await stopTest();
   testButtons();
   if (phase === "ready") placeToolbar();
@@ -384,12 +420,15 @@ async function loadInputs() {
   if (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight) {
     source.add(new Option("Selected region", "region", true, true));
   }
+  system.replaceChildren(new Option("Off", ""));
+  soundHint.hidden = true;
   audio.replaceChildren(new Option("Off", ""));
   camera.replaceChildren(new Option("Off", ""));
   testButtons();
   try {
     const devices = await invoke("movie_inputs");
     if (run !== generation) return;
+    soundDevices(devices.system, devices.system_error);
     for (const [select, list] of [[source, devices.windows], [camera, devices.camera], [audio, devices.audio]]) {
       for (const [id, name] of list) select.add(new Option(name, String(id)));
       if (!list.length && select !== source) select.options[0].text = "Off · No device found";
@@ -416,7 +455,7 @@ async function startRecording() {
     await stopTest();
     const movie = inputs.hidden ? null : {
       window: source.value && source.value !== "region" ? Number(source.value) : null,
-      system: document.querySelector("#system").checked,
+      system: system.value || null,
       fps: Number(document.querySelector("#fps").value),
       audio: audio.value || null,
       camera: camera.value || null,

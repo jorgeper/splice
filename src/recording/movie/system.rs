@@ -1,4 +1,4 @@
-//! Default playback device loopback. Keep encoding and pipe writes off the audio thread.
+//! Selected playback loopback or audio mix. Keep encoding and pipe writes off the audio thread.
 use super::{Encoder, encoder, error};
 use crate::project::SYSTEM;
 use cpal::{
@@ -7,7 +7,11 @@ use cpal::{
 };
 use std::{
     path::Path,
-    sync::mpsc,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -25,48 +29,187 @@ enum Packet {
     Stop(Duration),
 }
 
-impl Playback {
-    pub(super) fn start(folder: &Path, start: Instant) -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or("No default computer audio output.")?;
-        // Core Audio uses a process tap only for output-only devices. Never
-        // silently record the input side of a duplex device.
-        #[cfg(target_os = "macos")]
-        if device.supports_input() {
-            return Err("Choose an output-only playback device for computer audio.".into());
+// Bind the device shown in the picker by ID. In particular, a changed
+// default or a disconnected interface must not silently switch recordings.
+pub(super) fn devices() -> Result<Vec<(String, String)>, String> {
+    let host = cpal::default_host();
+    let default = host.default_output_device().and_then(|d| d.id().ok());
+    let mut devices = Vec::new();
+    for device in host.devices().map_err(error)? {
+        let (Ok(id), Ok(desc)) = (device.id(), device.description()) else {
+            continue;
+        };
+        let name = desc.name();
+        if can_loopback(&device) {
+            let entry = (format!("output:{id}"), name.to_owned());
+            if default.as_ref() == Some(&id) {
+                devices.insert(0, (entry.0, format!("Default · {name}")));
+            } else {
+                devices.push(entry);
+            }
         }
-        let config = device.default_output_config().map_err(error)?;
-        let format = config.sample_format();
-        let raw = match format {
+        if device.supports_input() {
+            devices.push((format!("input:{id}"), name.to_owned()));
+        }
+    }
+    Ok(devices)
+}
+
+fn can_loopback(device: &cpal::Device) -> bool {
+    // CPAL uses the microphone side of duplex devices on macOS.
+    device.supports_output() && !(cfg!(target_os = "macos") && device.supports_input())
+}
+
+struct Source {
+    device: cpal::Device,
+    config: cpal::SupportedStreamConfig,
+    raw: &'static str,
+}
+
+impl Source {
+    fn open(selection: &str) -> Result<Self, String> {
+        let (kind, id) = selection
+            .split_once(':')
+            .ok_or("Choose a computer audio device.")?;
+        let id = id.parse().map_err(error)?;
+        let device = cpal::default_host().device_by_id(&id).ok_or(
+            "Computer audio device disconnected. Reopen the recorder and choose another device.",
+        )?;
+        let config = match kind {
+            "output" if can_loopback(&device) => device.default_output_config(),
+            "input" if device.supports_input() => device.default_input_config(),
+            _ => return Err("Unavailable computer audio source. Choose another device.".into()),
+        }
+        .map_err(error)?;
+        let raw = match config.sample_format() {
             SampleFormat::F32 => "f32le",
             SampleFormat::I16 => "s16le",
             SampleFormat::I32 => "s32le",
-            _ => return Err(format!("Unsupported playback sample format: {format}")),
+            format => return Err(format!("Unsupported sample format: {format}")),
         };
-        let rate = config.sample_rate();
-        let channels = config.channels();
-        let stride = format.sample_size() * usize::from(channels);
-        let (sender, receiver) = mpsc::sync_channel(128);
-        let audio = sender.clone();
-        let errors = sender.clone();
-        let stream = device
+        Ok(Self {
+            device,
+            config,
+            raw,
+        })
+    }
+
+    fn listen(
+        &self,
+        level: Arc<AtomicU8>,
+        mut receive: impl FnMut(&[u8]) + Send + 'static,
+        mut failed: impl FnMut(cpal::Error) + Send + 'static,
+    ) -> Result<cpal::Stream, String> {
+        let stream = self
+            .device
             .build_input_stream_raw(
-                config.into(),
-                format,
+                self.config.config(),
+                self.config.sample_format(),
                 move |data, _| {
-                    let _ = audio.try_send(Packet::Audio(start.elapsed(), data.bytes().to_vec()));
+                    level.fetch_max(peak(data), Ordering::Relaxed);
+                    receive(data.bytes());
                 },
                 move |e| {
-                    let _ = errors.try_send(Packet::Error(error(e)));
+                    // WASAPI reports discontinuities when some virtual devices
+                    // start. The stream continues delivering usable packets.
+                    if e.kind() != cpal::ErrorKind::Xrun {
+                        failed(e);
+                    }
                 },
                 None,
             )
             .map_err(error)?;
+        stream.play().map_err(error)?;
+        Ok(stream)
+    }
+}
+
+// Read every channel. Averaging first can hide stereo signals in opposite phase.
+fn peak(data: &cpal::Data) -> u8 {
+    let amplitude = match data.sample_format() {
+        SampleFormat::F32 => data
+            .as_slice::<f32>()
+            .unwrap()
+            .iter()
+            .fold(0f32, |m, s| m.max(s.abs())),
+        SampleFormat::I16 => {
+            data.as_slice::<i16>()
+                .unwrap()
+                .iter()
+                .map(|s| s.unsigned_abs())
+                .max()
+                .unwrap_or(0) as f32
+                / 32768.
+        }
+        SampleFormat::I32 => {
+            data.as_slice::<i32>()
+                .unwrap()
+                .iter()
+                .map(|s| s.unsigned_abs())
+                .max()
+                .unwrap_or(0) as f32
+                / 2147483648.
+        }
+        _ => 0.,
+    };
+    ((20. * amplitude.log10() + 60.) * 100. / 60.).clamp(0., 100.) as u8
+}
+
+pub(super) fn test(
+    selection: &str,
+    canceled: impl Fn() -> bool,
+    send: impl Fn(u8) -> Result<(), String>,
+) -> Result<(), String> {
+    let source = Source::open(selection)?;
+    let level = Arc::new(AtomicU8::new(0));
+    let (tx, rx) = mpsc::sync_channel(1);
+    let _stream = source.listen(
+        level.clone(),
+        |_| {},
+        move |e| {
+            let _ = tx.try_send(error(e));
+        },
+    )?;
+    let start = Instant::now();
+    while !canceled() && start.elapsed() < Duration::from_secs(10) {
+        match rx.recv_timeout(Duration::from_millis(80)) {
+            Ok(e) => return Err(e),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("Computer audio stopped.".into());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => send(level.swap(0, Ordering::Relaxed))?,
+        }
+    }
+    Ok(())
+}
+
+impl Playback {
+    pub(super) fn start(
+        folder: &Path,
+        start: Instant,
+        selection: &str,
+        level: Arc<AtomicU8>,
+    ) -> Result<Self, String> {
+        let source = Source::open(selection)?;
+        let rate = source.config.sample_rate();
+        let channels = source.config.channels();
+        let stride = source.config.sample_format().sample_size() * usize::from(channels);
+        let (sender, receiver) = mpsc::sync_channel(128);
+        let audio = sender.clone();
+        let errors = sender.clone();
+        let stream = source.listen(
+            level,
+            move |data| {
+                let _ = audio.try_send(Packet::Audio(start.elapsed(), data.to_vec()));
+            },
+            move |e| {
+                let _ = errors.try_send(Packet::Error(error(e)));
+            },
+        )?;
         let mut cmd = encoder();
         cmd.args([
             "-f",
-            raw,
+            source.raw,
             "-ar",
             &rate.to_string(),
             "-ac",
@@ -84,7 +227,6 @@ impl Playback {
         ])
         .arg(folder.join(SYSTEM));
         let mut encoder = Encoder::start(&mut cmd, SYSTEM)?;
-        stream.play().map_err(error)?;
         let worker = thread::Builder::new()
             .spawn(move || {
                 write_pcm(receiver, rate, stride, |data| encoder.write(data))?;

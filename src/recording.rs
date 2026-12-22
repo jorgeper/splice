@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, TrySendError},
     },
     thread::{self, JoinHandle},
@@ -54,6 +54,7 @@ enum Output {
     Project(movie::Capture),
 }
 struct Run {
+    level: Option<Arc<AtomicU8>>,
     monitor: Option<movie::Monitor>,
     stop: Arc<AtomicBool>,
     started: Instant,
@@ -473,11 +474,12 @@ pub fn stop(app: &AppHandle) {
 pub struct Status {
     phase: &'static str,
     elapsed_ms: u64,
+    system_level: Option<u8>,
     monitor: bool,
 }
 #[tauri::command]
 pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
-    let (status, failed, monitor) = {
+    let (status, failed, monitor, system_level) = {
         let state = state(&app);
         let status = match &*state {
             Recording::Idle => ("idle", 0),
@@ -490,6 +492,13 @@ pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
             status,
             failed,
             matches!(&*state, Recording::Active(run) if run.monitor.is_some()),
+            match &*state {
+                Recording::Active(run) => run
+                    .level
+                    .as_ref()
+                    .map(|level| level.swap(0, Ordering::Relaxed)),
+                _ => None,
+            },
         )
     };
     // The recorder gave up by itself, say because the display went away.
@@ -497,6 +506,7 @@ pub async fn recording_status(app: AppHandle) -> Result<Status, String> {
         stop(&app);
     }
     Ok(Status {
+        system_level,
         monitor,
         phase: status.0,
         elapsed_ms: status.1,
@@ -628,9 +638,9 @@ fn begin(
     let (ready_sender, ready) = mpsc::sync_channel::<Result<Instant, String>>(1);
     // Where the recorder cannot draw the pointer, Splice draws it on each frame.
     let draw_pointer = show_pointer && !platform::RECORDER_DRAWS_POINTER;
-    let monitor = match &output {
-        Output::Project(capture) => capture.monitor.clone(),
-        Output::Gif(_) => None,
+    let (monitor, level) = match &output {
+        Output::Project(capture) => (capture.monitor.clone(), capture.level.clone()),
+        Output::Gif(_) => (None, None),
     };
     let worker = thread::spawn(move || {
         if let Output::Project(capture) = &output
@@ -766,6 +776,7 @@ fn begin(
         }
     };
     Ok(Run {
+        level,
         monitor,
         stop,
         started,

@@ -12,7 +12,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{Receiver, RecvTimeoutError, SyncSender},
     },
     thread,
@@ -30,8 +30,7 @@ pub struct Options {
     audio: Option<String>,
     #[serde(default)]
     monitor: bool,
-    #[serde(default)]
-    system: bool,
+    system: Option<String>,
 }
 
 // The encoder never waits for the UI: the monitor takes only the latest frame.
@@ -60,6 +59,8 @@ pub struct Inputs {
     windows: Vec<(u32, String)>,
     camera: Vec<(String, String)>,
     audio: Vec<(String, String)>,
+    system: Vec<(String, String)>,
+    system_error: Option<String>,
 }
 
 #[cfg(windows)]
@@ -130,6 +131,10 @@ pub async fn movie_inputs() -> Result<Inputs, String> {
         }
         let mut inputs = Inputs::default();
         devices(&list, &mut inputs);
+        match system::devices() {
+            Ok(devices) => inputs.system = devices,
+            Err(e) => inputs.system_error = Some(e),
+        }
         for window in xcap::Window::all().map_err(error)? {
             if window.pid().ok() == Some(std::process::id())
                 || window.is_minimized().unwrap_or(true)
@@ -152,6 +157,7 @@ pub(super) struct Capture {
     folder: PathBuf,
     pub(super) options: Options,
     pub(super) monitor: Option<Monitor>,
+    pub(super) level: Option<Arc<AtomicU8>>,
 }
 
 impl Capture {
@@ -168,6 +174,7 @@ impl Capture {
         let monitor = (options.monitor && options.camera.is_some()).then(Monitor::default);
         Ok(Self {
             folder,
+            level: options.system.as_ref().map(|_| Arc::default()),
             options,
             monitor,
         })
@@ -242,7 +249,9 @@ impl Capture {
         let playback = self
             .options
             .system
-            .then(|| system::Playback::start(&self.folder, start))
+            .as_deref()
+            .zip(self.level.clone())
+            .map(|(device, level)| system::Playback::start(&self.folder, start, device, level))
             .transpose()
             .map_err(|e| {
                 format!(
@@ -601,6 +610,110 @@ mod tests {
         assert_eq!(inputs.audio[1].0, "Other microphone");
     }
 
+    // Only run with an explicitly named test output, e.g. a virtual cable.
+    #[test]
+    #[ignore = "requires SPLICE_TEST_OUTPUT, FFmpeg and a float playback device"]
+    fn selected_playback_tone_reaches_project() {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let Ok(name) = std::env::var("SPLICE_TEST_OUTPUT") else {
+            return;
+        };
+        let host = cpal::default_host();
+        let device = host
+            .output_devices()
+            .unwrap()
+            .find(|d| d.description().is_ok_and(|desc| desc.name() == name))
+            .unwrap();
+        let config = device.default_output_config().unwrap();
+        let rate = config.sample_rate() as f32;
+        let channels = config.channels() as usize;
+        let mut phase = 0.0_f32;
+        let tone = device
+            .build_output_stream(
+                config.into(),
+                move |data: &mut [f32], _| {
+                    for frame in data.chunks_exact_mut(channels) {
+                        frame.fill(0.025 * phase.sin());
+                        phase =
+                            (phase + std::f32::consts::TAU * 997.0 / rate) % std::f32::consts::TAU;
+                    }
+                },
+                |e| panic!("{e}"),
+                None,
+            )
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let source = match std::env::var("SPLICE_TEST_MIX") {
+            Ok(mix) => {
+                system::devices()
+                    .unwrap()
+                    .into_iter()
+                    .find(|(id, name)| id.starts_with("input:") && name == &mix)
+                    .unwrap()
+                    .0
+            }
+            Err(_) => format!("output:{}", device.id().unwrap()),
+        };
+        assert!(
+            system::devices()
+                .unwrap()
+                .iter()
+                .any(|(id, _)| id == &source)
+        );
+        let options =
+            serde_json::from_value(serde_json::json!({"fps":30,"system":source})).unwrap();
+        let capture = Capture::new(folder.path().to_owned(), options).unwrap();
+        let stop = AtomicBool::new(false);
+        tone.play().unwrap();
+        let detected = std::cell::Cell::new(false);
+        let testing = Instant::now();
+        system::test(
+            &source,
+            || detected.get() || testing.elapsed() > Duration::from_secs(2),
+            |level| {
+                detected.set(level > 0);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(detected.get(), "test meter did not see the tone");
+        let start = Instant::now();
+        capture
+            .record(RgbaImage::new(160, 90), &stop, || {
+                stop.store(
+                    start.elapsed() >= Duration::from_millis(800),
+                    Ordering::Release,
+                );
+                Ok(None)
+            })
+            .unwrap();
+        drop(tone);
+        assert!(capture.level.as_ref().unwrap().load(Ordering::Relaxed) > 0);
+        let pcm = ffmpeg()
+            .args(["-v", "error", "-i"])
+            .arg(capture.folder.join(project::SYSTEM))
+            .args(["-ac", "1", "-ar", "8000", "-f", "f32le", "-"])
+            .output()
+            .unwrap();
+        assert!(pcm.status.success());
+        let samples: Vec<_> = pcm
+            .stdout
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .collect();
+        let mut peak = 0.0_f32;
+        for block in samples.chunks_exact(800) {
+            let (mut x, mut y) = (0., 0.);
+            for (i, s) in block.iter().enumerate() {
+                let angle = i as f32 * std::f32::consts::TAU * 997. / 8000.;
+                x += s * angle.cos();
+                y += s * angle.sin();
+            }
+            peak = peak.max(x.hypot(y) / 400.);
+        }
+        assert!(peak > 0.001, "missing 997 Hz tone, amplitude {peak}");
+    }
+
     #[test]
     #[ignore = "requires FFmpeg with H.264"]
     fn capture_work_fits_inside_the_frame_budget() {
@@ -640,7 +753,7 @@ mod tests {
                 audio: None,
                 camera: None,
                 monitor: false,
-                system: false,
+                system: None,
             },
         )
         .unwrap();
