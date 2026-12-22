@@ -16,6 +16,8 @@ const source = document.querySelector("#source");
 const audio = document.querySelector("#audio");
 const system = document.querySelector("#system");
 const soundHint = document.querySelector("#sound-hint");
+const findSound = document.querySelector("#find-sound");
+const soundPrompt = soundHint.textContent;
 const testSystem = document.querySelector("#test-system");
 const camera = document.querySelector("#camera");
 const monitorCamera = document.querySelector("#monitor-camera");
@@ -130,7 +132,7 @@ window.startCapture = async (captureMode = "screenshot") => {
 function placeToolbar() {
   const region = chosen && !box.hidden && (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight);
   guide.parentElement.hidden = !region;
-  arrange.disabled = loadingInputs;
+  arrange.disabled = loadingInputs || !!testing?.finding;
   if (region || framing.value) hint.hidden = true;
   else showHint();
   monitorCamera.parentElement.hidden = !camera.value;
@@ -302,12 +304,15 @@ function soundDevices(devices, problem) {
     if (group.childElementCount) system.append(group);
   }
   system.disabled = !devices.length;
-  soundHint.hidden = !system.disabled;
-  soundHint.textContent = problem || "No computer audio devices found. Connect a device and reopen the recorder.";
+  soundHint.parentElement.hidden = false;
+  findSound.hidden = !devices.some(([id]) => id.startsWith("output:"));
+  soundHint.textContent = problem || (system.disabled ? "No computer audio devices found. Connect a device and reopen the recorder." : soundPrompt);
   system.title = "";
 }
 
 function testButtons() {
+  findSound.disabled = !!testing;
+  record.disabled = loadingInputs || !!testing?.finding;
   for (const [button, select, name] of [[testAudio, audio, "microphone"], [testSystem, system, "computer audio"], [testCamera, camera, "webcam"]]) {
     const active = testing?.select === select;
     button.disabled = !select.value || (!!testing && !active);
@@ -382,6 +387,43 @@ function testInput(select) {
     }
   })();
 }
+findSound.onclick = async () => {
+  if (phase !== "ready" || testing) return;
+  const current = { finding: true, stopped: false };
+  testing = current;
+  check.hidden = false;
+  feedback.textContent = "Checking playback devices… Keep your video playing.";
+  testButtons();
+  placeToolbar();
+  let found = false;
+  current.done = (async () => {
+    try {
+      const generation = await invoke("movie_test_stop");
+      if (current.stopped) return;
+      const ids = await invoke("find_playback", { generation });
+      if (current.stopped) return;
+      const matches = ids.map(id => Array.from(system.options).find(o => o.value === id)).filter(Boolean);
+      if (!matches.length) {
+        feedback.textContent = "No playback detected. Play a video and try again, or choose a mixer input and click Test.";
+        return;
+      }
+      system.value = matches[0].value;
+      system.title = matches[0].text;
+      soundHint.textContent = matches.length > 1
+        ? `Several outputs playing. Selected ${system.title}. Check the meter before recording.`
+        : `Sound found on ${system.title}.`;
+      found = true;
+    } catch (reason) {
+      feedback.textContent = String(reason);
+    } finally {
+      testing = null;
+      testButtons();
+      if (phase === "ready") placeToolbar();
+    }
+  })();
+  await current.done;
+  if (found && !current.stopped) testInput(system);
+};
 testAudio.onclick = () => testing ? stopTest() : testInput(audio);
 testSystem.onclick = () => testing ? stopTest() : testInput(system);
 testCamera.onclick = () => testing ? stopTest() : testInput(camera);
@@ -389,8 +431,7 @@ audio.onchange = camera.onchange = system.onchange = async () => {
   if (!system.disabled) {
     const name = system.selectedOptions[0]?.text || "";
     system.title = name;
-    soundHint.hidden = !system.value;
-    soundHint.textContent = system.value.startsWith("input:")
+    soundHint.textContent = !system.value ? soundPrompt : system.value.startsWith("input:")
       ? `Input · ${name}. If this mix includes your voice, leave Microphone off to avoid echo.`
       : `All apps playing through ${name}. Play sound and click Test to check the level.`;
   }
@@ -421,7 +462,7 @@ async function loadInputs() {
     source.add(new Option("Selected region", "region", true, true));
   }
   system.replaceChildren(new Option("Off", ""));
-  soundHint.hidden = true;
+  soundHint.parentElement.hidden = true;
   audio.replaceChildren(new Option("Off", ""));
   camera.replaceChildren(new Option("Off", ""));
   testButtons();
@@ -449,7 +490,7 @@ format.onchange = loadInputs;
 source.onchange = updateSource;
 
 async function startRecording() {
-  if (phase !== "ready" || !chosen || loadingInputs) return;
+  if (phase !== "ready" || !chosen || loadingInputs || testing?.finding) return;
   phase = "finishing";
   try {
     await stopTest();

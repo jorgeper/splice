@@ -21,6 +21,22 @@ pub fn movie_test_stop(app: AppHandle) -> u64 {
 }
 
 #[tauri::command]
+pub async fn find_playback(window: WebviewWindow, generation: u64) -> Result<Vec<String>, String> {
+    if window.label() != "capture" || !window.is_visible().map_err(error)? {
+        return Err("Find sound from the video recording controls.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let app = window.app_handle();
+        super::system::playing(|| {
+            recording::store(app).preview.load(Ordering::SeqCst) != generation
+                || recording::capturing(app)
+        })
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
 pub async fn movie_test(
     window: WebviewWindow,
     generation: u64,

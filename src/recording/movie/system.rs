@@ -152,7 +152,46 @@ fn peak(data: &cpal::Data) -> u8 {
         }
         _ => 0.,
     };
-    ((20. * amplitude.log10() + 60.) * 100. / 60.).clamp(0., 100.) as u8
+    // Ignore the steady noise floor of otherwise idle playback devices.
+    let level = ((20. * amplitude.log10() + 60.) * 100. / 60.).clamp(0., 100.) as u8;
+    if level <= 6 { 0 } else { level }
+}
+
+// Some virtual outputs share a driver that allows only one loopback at
+// a time. Release each probe before checking the next. Never open inputs.
+pub(super) fn playing(canceled: impl Fn() -> bool) -> Result<Vec<String>, String> {
+    let mut found = vec![];
+    for (id, _) in devices()? {
+        if canceled() {
+            return Ok(vec![]);
+        }
+        if !id.starts_with("output:") {
+            continue;
+        }
+        let Ok(source) = Source::open(&id) else {
+            continue;
+        };
+        let level = Arc::new(AtomicU8::new(0));
+        let Ok(_stream) = source.listen(level.clone(), |_| {}, |_| {}) else {
+            continue;
+        };
+        let mut peaks = [0; 5];
+        for peak in &mut peaks {
+            if canceled() {
+                return Ok(vec![]);
+            }
+            thread::sleep(Duration::from_millis(90));
+            *peak = level.swap(0, Ordering::Relaxed);
+        }
+        // Virtual cables can briefly replay old samples at startup. Prefer
+        // sustained sound over a loud transient or a notification.
+        peaks.sort_unstable();
+        if peaks[2] > 0 {
+            found.push((id, peaks[2]));
+        }
+    }
+    found.sort_by_key(|(_, score)| std::cmp::Reverse(*score));
+    Ok(found.into_iter().map(|(id, _)| id).collect())
 }
 
 pub(super) fn test(

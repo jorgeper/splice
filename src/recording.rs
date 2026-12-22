@@ -29,6 +29,8 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
+#[cfg(windows)]
+mod desktop;
 pub mod movie;
 
 const FPS: u32 = 10;
@@ -664,14 +666,21 @@ fn begin(
                 }
             }
             let monitor = selected.ok_or("The selected display is no longer available.")?;
-            let options = xcap::VideoRecorderOptions::default()
-                .fps(fps)
-                .captures_cursor(show_pointer && platform::RECORDER_DRAWS_POINTER)
-                .excludes_own_windows(true);
-            let (recorder, frames) = monitor
-                .video_recorder_with_options(options)
-                .map_err(error)?;
-            recorder.start().map_err(error)?;
+            #[cfg(windows)]
+            let (recorder, frames, source) =
+                desktop::start(monitor.id().map_err(error)?, source, fps)?;
+            #[cfg(not(windows))]
+            let (recorder, frames, source) = {
+                let options = xcap::VideoRecorderOptions::default()
+                    .fps(fps)
+                    .captures_cursor(show_pointer && platform::RECORDER_DRAWS_POINTER)
+                    .excludes_own_windows(true);
+                let (recorder, frames) = monitor
+                    .video_recorder_with_options(options)
+                    .map_err(error)?;
+                recorder.start().map_err(error)?;
+                (recorder, frames, source)
+            };
             let first = frames
                 .recv_timeout(Duration::from_secs(5))
                 .map_err(|_| {
@@ -690,9 +699,9 @@ fn begin(
                     return Err(problem);
                 }
             };
-            Ok::<_, String>((recorder, frames, first))
+            Ok::<_, String>((recorder, frames, first, source))
         })();
-        let (recorder, frames, (first, first_pointer)) = match opened {
+        let (recorder, frames, (first, first_pointer), source) = match opened {
             Ok(source) => source,
             Err(problem) => {
                 let _ = ready_sender.send(Err(problem.clone()));

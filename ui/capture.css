@@ -80,7 +80,9 @@ body:has(#recording-hint:not([hidden])) #frame { filter: brightness(.72); }
 #preview, #level { display: block; margin: var(--t-2) auto; width: min(320px, 50vh); }
 #level { height: 20px; }
 #feedback { display: block; overflow-wrap: anywhere; max-width: 420px; max-height: 80px; overflow: auto; margin: auto; }
-#sound-hint { display:block; max-width:420px; margin-bottom:var(--t-2); line-height:1.4; color:var(--t-muted); }
+#sound-search { display: flex; align-items: center; gap: var(--t-2); justify-content: space-between; max-width: 420px; margin-bottom: var(--t-2); }
+#sound-hint { line-height: 1.4; color: var(--t-muted); }
+#find-sound { flex: none; }
 #storage { display: block; max-width: 420px; margin-block: var(--t-2); color: var(--t-muted); }
 .overlay-bar [hidden], .overlay-bar[hidden], .overlay-pill[hidden] { display: none !important; }
 .overlay-bar {

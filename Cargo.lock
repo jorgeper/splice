@@ -4050,6 +4050,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-global-shortcut",
  "tempfile",
+ "windows",
  "windows-sys 0.61.2",
  "xcap",
 ]

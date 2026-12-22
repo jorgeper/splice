@@ -9,7 +9,7 @@ What changed for the people who use Splice, newest first.
 - Frame a YouTube video or Short before recording. Move or resize the guide, then choose Arrange windows to position your app inside it.
 - Optionally sign in to Google and upload a prepared MP4 to YouTube. Review the file, audience and visibility first. Uploads default to private.
 - Export a high-quality MP4 at source size or prepare YouTube videos up to 4K and vertical Shorts up to 1080p. Preview the crop and export just a marked range without changing the project.
-- Choose the playback device or mixer input to record alongside your microphone. Test the computer audio level before recording and watch for silence on the recording bar. Each audio track has a separate waveform and mute control for each clip.
+- Use Find sound to locate active playback, or choose the playback device or mixer input to record alongside your microphone. Test the computer audio level before recording and watch for silence on the recording bar. Each audio track has a separate waveform and mute control for each clip.
 
 ### Changed
 
@@ -17,6 +17,7 @@ What changed for the people who use Splice, newest first.
 
 ### Fixed
 
+- Keep Windows screen recordings moving from start to finish on high-refresh displays, including selected regions.
 - Use Edit webcam to move, resize or crop a webcam again after reopening a project, even if the video crop put it outside the preview.
 
 ## 0.3.0-alpha.5 - 2026-12-20

@@ -379,6 +379,7 @@ fn main() {
             recording::arrange_action,
             recording::recording_stop,
             recording::movie::movie_inputs,
+            recording::movie::preview::find_playback,
             recording::movie::preview::movie_test,
             recording::movie::preview::movie_test_stop,
             project::project_info,

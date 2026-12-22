@@ -33,6 +33,12 @@ objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSScreen", "NSWorksp
 core-graphics = "0.25"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Graphics_Capture", "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Gdi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+] }
 windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [features]

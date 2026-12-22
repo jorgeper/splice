@@ -610,6 +610,105 @@ mod tests {
         assert_eq!(inputs.audio[1].0, "Other microphone");
     }
 
+    // Play a moving test pattern at (100,100) on the primary screen.
+    // Exercise the real desktop stream, including high-refresh displays.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires SPLICE_TEST_MOTION, a visible moving pattern and FFmpeg"]
+    fn moving_region_keeps_changing_until_stop() {
+        use crate::recording::{Output, Region, begin, join};
+        let Ok(fps) = std::env::var("SPLICE_TEST_MOTION") else {
+            return;
+        };
+        let fps: u32 = fps.parse().unwrap();
+        let monitor = xcap::Monitor::from_point(0, 0).unwrap();
+        let source = Source {
+            region: Region {
+                x: 100,
+                y: 100,
+                width: 240,
+                height: 136,
+            },
+            dimensions: (monitor.width().unwrap(), monitor.height().unwrap()),
+            origin: (0, 0),
+        };
+        let folder = tempfile::tempdir().unwrap();
+        let sound = std::env::var_os("SPLICE_TEST_SOUND").is_some();
+        let playback = sound.then(|| {
+            system::playing(|| false)
+                .unwrap()
+                .into_iter()
+                .next()
+                .expect("no playing device")
+        });
+        let options =
+            serde_json::from_value(serde_json::json!({"fps":fps,"system":playback})).unwrap();
+        let capture = Capture::new(folder.path().to_owned(), options).unwrap();
+        let run = begin(
+            monitor.id().unwrap(),
+            source,
+            false,
+            None,
+            Output::Project(capture),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_secs(2));
+        run.stop.store(true, Ordering::Release);
+        let Take::Project(path) = join(run.worker).unwrap() else {
+            panic!("expected project")
+        };
+        if sound {
+            let audio = ffmpeg()
+                .args(["-v", "error", "-i"])
+                .arg(path.with_file_name(project::SYSTEM))
+                .args(["-ar", "8000", "-ac", "1", "-f", "s16le", "-"])
+                .output()
+                .unwrap();
+            assert!(audio.status.success());
+            assert!(audio.stdout.len().abs_diff(32000) < 3200);
+            for part in audio.stdout.chunks_exact(8000) {
+                assert!(
+                    part.chunks_exact(2)
+                        .any(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 30),
+                    "silent audio"
+                );
+            }
+        }
+        let data = ffmpeg()
+            .args(["-v", "error", "-i"])
+            .arg(path.with_file_name(crate::project::SCREEN))
+            .args([
+                "-vf",
+                "scale=32:18",
+                "-pix_fmt",
+                "gray",
+                "-f",
+                "rawvideo",
+                "-",
+            ])
+            .output()
+            .unwrap();
+        assert!(data.status.success());
+        let frames: Vec<_> = data.stdout.chunks_exact(32 * 18).collect();
+        assert!(
+            frames.len().abs_diff(2 * fps as usize) <= 5,
+            "{} frames",
+            frames.len()
+        );
+        for part in frames.chunks_exact(fps as usize / 2) {
+            let changes = part
+                .windows(2)
+                .filter(|pair| {
+                    pair[0]
+                        .iter()
+                        .zip(pair[1])
+                        .any(|(a, b)| a.abs_diff(*b) > 12)
+                })
+                .count();
+            assert!(changes >= 4, "only {changes} changes in half a second");
+        }
+    }
+
     // Only run with an explicitly named test output, e.g. a virtual cable.
     #[test]
     #[ignore = "requires SPLICE_TEST_OUTPUT, FFmpeg and a float playback device"]
@@ -643,6 +742,7 @@ mod tests {
             )
             .unwrap();
         let folder = tempfile::tempdir().unwrap();
+        tone.play().unwrap();
         let source = match std::env::var("SPLICE_TEST_MIX") {
             Ok(mix) => {
                 system::devices()
@@ -652,7 +752,12 @@ mod tests {
                     .unwrap()
                     .0
             }
-            Err(_) => format!("output:{}", device.id().unwrap()),
+            Err(_) => {
+                let playing = system::playing(|| false).unwrap();
+                let output = format!("output:{}", device.id().unwrap());
+                assert!(playing.contains(&output), "could not find playing output");
+                output
+            }
         };
         assert!(
             system::devices()
@@ -664,7 +769,6 @@ mod tests {
             serde_json::from_value(serde_json::json!({"fps":30,"system":source})).unwrap();
         let capture = Capture::new(folder.path().to_owned(), options).unwrap();
         let stop = AtomicBool::new(false);
-        tone.play().unwrap();
         let detected = std::cell::Cell::new(false);
         let testing = Instant::now();
         system::test(
