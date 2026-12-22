@@ -4,6 +4,8 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+## 0.3.0-alpha.6 - 2026-12-21
+
 ### Added
 
 - Optionally let an agent edit full video and audio tracks, add a soundtrack or composite effects. Undo a batch or restore the original recordings at any time.
