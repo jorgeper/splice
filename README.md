@@ -34,7 +34,7 @@ To remove Splice, choose **Uninstall Splice…** from its menu. On Windows that 
 
 ## Edit with an agent
 
-[Install the Splice MCP server and skills](agent/README.md) for Codex, GitHub Copilot CLI or Claude Code. Share one editor at a time and use blue **AI only** guides to show the agent where to work.
+[Install the Splice MCP server and skills](agent/README.md) for Codex, GitHub Copilot CLI or Claude Code. Share individual editors and use blue **AI only** guides to show the agent where to work. In video projects you can also enable source editing for effects, compositing and audio cleanup.
 
 ## Try the prototype
 

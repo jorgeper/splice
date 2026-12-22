@@ -7,6 +7,7 @@
 </head>
 <body>
 <header>
+  <button class="t-btn quiet small" id="restoreMedia" hidden title="Revert all replaced tracks. Undo brings them back.">Restore original media</button>
   <button class="t-btn quiet small" id="folder">Show project</button>
   <button class="t-btn quiet small" id="save" title="Save project (Ctrl/Command S)">Save</button>
   <button class="t-btn small" id="undo" title="Undo (Ctrl/Command Z)">Undo</button>
@@ -167,6 +168,8 @@
   <form method="dialog">
     <h2 class="t-dialog-title" id="shareTitle">Share this editor with local agents?</h2>
     <p>Apps running as you can read the full image or video, including cropped and redacted areas, and make edits. Your agent may send frames and notes to its AI provider.</p>
+    <label><input type="checkbox" id="rawMedia"> Allow source video and audio editing</label>
+    <p>Agents can copy full recordings, including cuts, hidden webcam and muted audio, and import replacements. An agent may keep its own copies.</p>
     <p>Access ends when you disconnect or close this editor.</p>
     <div class="t-dialog-acts"><button class="t-btn" value="cancel">Cancel</button><button class="t-btn primary" value="share">Share editor</button></div>
   </form>

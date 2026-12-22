@@ -6,6 +6,7 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Optionally let an agent edit full video and audio tracks, add a soundtrack or composite effects. Undo a batch or restore the original recordings at any time.
 - Share one screenshot or video editor with a local agent to edit marks, animate motion, cut clips and prepare exports. Draw blue AI-only guides with notes that stay out of copied images and finished videos.
 
 - Drag the video setup panel out of the way and monitor microphone and computer levels separately beside Stop.

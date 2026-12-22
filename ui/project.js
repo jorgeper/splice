@@ -1,3 +1,4 @@
+import { activeTracks, mediaOperation, recordings } from "./media.js";
 import { trackGuide } from "./tracking.js";
 import { connectAgent } from "./agent.js";
 import { checkRange, editVideo } from "./agent-edit.js";
@@ -276,11 +277,17 @@ function save() {
 function apply(next, at) {
   pause();
   closeFx();
+  const switched = next.media!==edit.media;
   edit = next;
+  const loaded = switched ? syncSources() : null;
   timeline();
   clearMarks();
   seek(at);
-  return save();
+  const saved = save();
+  if (!switched) return saved;
+  const ready = Promise.all([saved,loaded]).then(refreshStrips);
+  ready.catch(failed);
+  return ready;
 }
 function change(next, at = frame) {
   if (exporting) return;
@@ -797,6 +804,57 @@ function agentChange(next,at) {
   return pending;
 }
 
+$("restoreMedia").onclick = () => change({...edit,media:{}});
+
+// A quick undo can replace a source before its metadata event arrives.
+const pendingSources = new Map();
+function syncSources() {
+  const ids = activeTracks(project,edit.media);
+  $("playback").hidden = !ids.includes("system");
+  $("mic").hidden = !ids.includes("audio");
+  $("restoreMedia").hidden = !Object.keys(edit.media ?? {}).length;
+  for (const media of tracks) {
+    if (ids.includes(media.id)) continue;
+    pendingSources.get(media)?.();
+    media.removeAttribute("src");
+    media.load();
+  }
+  tracks.splice(0,tracks.length,...ids.map($));
+  return Promise.all(tracks.map(media=>{
+    const original = recordings[media.id];
+    const file = edit.media?.[original] ?? original;
+    const url = convertFileSrc(file,"track");
+    if (media.getAttribute("src")===url) return;
+    pendingSources.get(media)?.();
+    return new Promise((resolve,reject)=>{
+      const finish = error=>{
+        pendingSources.delete(media);
+        media.onloadedmetadata = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      pendingSources.set(media,finish);
+      media.onloadedmetadata = ()=>{
+        if (active) media.currentTime = active.source/project.fps;
+        finish();
+      };
+      media.onerror = ()=>{
+        const message = "Unable to play "+file+": "+(media.error?.message || "check media codecs");
+        failed(message);
+        finish(Error(message));
+      };
+      if (media===audio || media===system) media.crossOrigin = "anonymous";
+      media.src = url;
+    });
+  }));
+}
+
+function refreshStrips() {
+  for (const media of tracks) {
+    loadStrip(media.id, project.frames).then(() => paintStrips(edit.clips)).catch(failed);
+  }
+}
+
 async function open() {
   document.body.inert = true;
   project = await invoke("project_info");
@@ -810,23 +868,8 @@ async function open() {
   edit = { ...project.edit, annotations:project.edit.annotations.map(readMark) };
   ink.width = project.width;
   ink.height = project.height;
-  $("playback").hidden = !project.system;
-  $("mic").hidden = !project.audio;
   $("editCamera").hidden = $("position").hidden = $("webcam").hidden = !project.camera;
-  if (project.camera) tracks.push(camera);
-  if (project.audio) tracks.push(audio);
-  if (project.system) tracks.push(system);
-  await Promise.all(tracks.map(media => new Promise((resolve, reject) => {
-    const file = `${media.id}.${media === audio || media === system ? "m4a" : "mp4"}`;
-    media.onloadedmetadata = resolve;
-    media.onerror = () => {
-      const message = `Unable to play ${file}: ${media.error?.message || "check the recording and media codecs"}`;
-      failed(message);
-      reject(new Error(message));
-    };
-    if (media === audio || media === system) media.crossOrigin = "anonymous";
-    media.src = convertFileSrc(file, "track");
-  })));
+  await syncSources();
   timeline();
   seek(0);
   document.body.inert = false;
@@ -834,8 +877,16 @@ async function open() {
     state:()=>({...edit,revision,frame,playing,exportStatus,selectedId:editor.selected?.id,
       selection:marked()?range():null,undo:!!undo.length,redo:!!redo.length,
       width:project.width,height:project.height,duration:duration(),fps:project.fps,
-      audio:project.audio,system:project.system,camera:project.camera,pointer:!!project.cursor.length}),
-    busy:()=>exporting || preparing || drag || editor.drawing,
+      sourceFrames:project.frames,audio:tracks.includes(audio),system:tracks.includes(system),
+      camera:project.camera,pointer:!!project.cursor.length}),
+    media:mediaOperation,
+    async process(operation,session) {
+      await saving;
+      if (this.session!==session) throw Error("Disconnected.");
+      return invoke("project_media",{operation});
+    },
+    switchMedia:media=>agentChange({...edit,media}),
+    busy:()=>exporting || preparing || drag || editor.drawing || document.querySelector("dialog[open]"),
     error:failed, nextId:editor.nextId,
     history:action=>action==="undo" ? history(undo,redo) : history(redo,undo),
     export:publish,
@@ -884,13 +935,11 @@ async function open() {
           case "clear": return clearMarks();
         }
       }
-      const next = editVideo(edit,op,args,{...project,sounds,effects});
+      const next = editVideo(edit,op,args,{...project,sounds,effects,audio:tracks.includes(audio),system:tracks.includes(system)});
       return agentChange(next,args.action==="keep" ? 0 : args.start ?? args.at);
     }
   });
   status("Changes save automatically · Original tracks are kept");
-  for (const media of tracks) {
-    loadStrip(media.id, project.frames).then(() => paintStrips(edit.clips)).catch(failed);
-  }
+  refreshStrips();
 }
 open().catch(failed);

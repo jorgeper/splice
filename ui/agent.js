@@ -14,6 +14,10 @@ export async function dispatch(adapter,{name,args}) {
   const {editor:_,revision,...params} = args;
   const op = name.slice("splice_".length);
   const doc = adapter.state();
+  if (doc.fps) {
+    doc.rawMedia = !!adapter.rawMedia;
+    doc.mediaJob = adapter.mediaJob;
+  }
   const {width,height,annotations,...rest} = doc;
   if (op==="list") return {result:{kind:doc.fps?"video":"image",title:adapter.title || document.title,width,height}};
   if (op==="state") return {result:{width,height,...rest,annotations:annotations.map(describe)}};
@@ -38,6 +42,10 @@ export async function dispatch(adapter,{name,args}) {
     return {result:{at,width,height,previewWidth:canvas.width,previewHeight:canvas.height,revision:doc.revision},jpeg};
   }
   if (revision!==doc.revision) throw Error("Editor changed. Read splice_state again.");
+  if (op.startsWith("media_")) {
+    if (!doc.rawMedia) throw Error("Reconnect via Agent and check Allow source video and audio editing.");
+    return {result:await adapter.media(op.slice(6),params,revision)};
+  }
   let id;
   if (op==="history") {
     if (!doc[params.action]) throw Error("Nothing to "+params.action);
@@ -62,15 +70,21 @@ export async function dispatch(adapter,{name,args}) {
 export function connectAgent(adapter) {
   const button = document.getElementById("agent");
   const dialog = document.getElementById("share");
+  const raw = document.getElementById("rawMedia");
   let active;
   button.disabled = false;
   button.onclick = async () => {
-    if (!active) return dialog.showModal();
+    if (!active) {
+      if (raw) raw.checked = false;
+      return dialog.showModal();
+    }
     button.disabled = true;
     try {
       await invoke("agent_unshare");
       active = null;
       adapter.session = null;
+      adapter.rawMedia = false;
+      adapter.mediaJob = undefined;
       button.textContent = "Agent";
       button.setAttribute("aria-pressed","false");
     } catch (e) { adapter.error(e); }
@@ -90,9 +104,10 @@ export function connectAgent(adapter) {
         if (active===channel) await invoke("agent_reply",{id,reply}).catch(adapter.error);
       };
       active = adapter.session = channel;
-      adapter.title = await invoke("agent_share",{channel});
+      adapter.rawMedia = !!raw?.checked;
+      adapter.title = await invoke("agent_share",{channel,rawMedia:adapter.rawMedia});
       button.setAttribute("aria-pressed","true");
-      button.textContent = "Disconnect agent";
+      button.textContent = adapter.rawMedia ? "Disconnect agent + media" : "Disconnect agent";
     } catch (e) { active = null; adapter.error(e); }
     finally { button.disabled = false; }
   };

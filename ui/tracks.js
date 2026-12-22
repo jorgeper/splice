@@ -1,13 +1,17 @@
 const strips = new Map();
+const loading = new Map();
 
 export async function loadStrip(track, frames) {
+  const request = {};
+  loading.set(track,request);
+  strips.delete(track);
   const bytes = await window.__TAURI__.core.invoke("project_overview", { track });
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/png" }));
   const image = new Image();
   try {
     image.src = url;
     await image.decode();
-    strips.set(track, { image, frames, stride: Math.ceil(frames / 96) });
+    if (loading.get(track)===request) strips.set(track, { image, frames, stride: Math.ceil(frames / 96) });
   } finally {
     URL.revokeObjectURL(url);
   }

@@ -6,7 +6,8 @@ use std::path::Path;
 pub(super) fn render(project: &Project, path: &Path, track: &str) -> Result<Vec<u8>, String> {
     let (name, filter) = match track {
         "audio" | "system"
-            if (track == "audio" && project.audio) || (track == "system" && project.system) =>
+            if (track == "audio" && project.has(AUDIO))
+                || (track == "system" && project.has(SYSTEM)) =>
         {
             let samples = u64::from(project.frames) * u64::from(48000 / project.fps);
             (
@@ -41,7 +42,7 @@ pub(super) fn render(project: &Project, path: &Path, track: &str) -> Result<Vec<
             "mov",
             "-i",
         ])
-        .arg(path.with_file_name(name))
+        .arg(path.with_file_name(project.source(name)))
         .args([
             "-filter_complex",
             &filter,

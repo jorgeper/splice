@@ -1,6 +1,6 @@
 //! One authenticated loopback listener per explicitly shared window. Only
 //! connection details live on disk. Edits and preview pixels stay in memory.
-use crate::error;
+use crate::{error, project::media::Workspace};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use std::{
@@ -21,6 +21,7 @@ use tempfile::TempPath;
 pub struct Shares(Mutex<HashMap<String, Share>>);
 
 struct Share {
+    media: Option<Arc<Workspace>>,
     _endpoint: TempPath,
     addr: SocketAddr,
     stopped: Arc<AtomicBool>,
@@ -46,6 +47,7 @@ pub fn agent_share(
     window: WebviewWindow,
     shares: State<Shares>,
     channel: Channel<Value>,
+    raw_media: Option<bool>,
 ) -> Result<String, String> {
     let label = window.label();
     if !label.starts_with("editor-") && !label.starts_with("project-") {
@@ -56,9 +58,23 @@ pub fn agent_share(
     shares.remove(label);
     let folder = window.path().home_dir().map_err(error)?.join(".splice-mcp");
     std::fs::create_dir_all(&folder).map_err(error)?;
-    let share = listen(&folder, move |value| channel.send(value).is_ok())?;
+    let mut share = listen(&folder, move |value| channel.send(value).is_ok())?;
+    if raw_media == Some(true) && label.starts_with("project-") {
+        share.media = Some(Arc::default());
+    }
     shares.insert(label.to_owned(), share);
     Ok(title)
+}
+
+pub fn workspace(window: &WebviewWindow) -> Result<Arc<Workspace>, String> {
+    window
+        .state::<Shares>()
+        .0
+        .lock()
+        .map_err(error)?
+        .get(window.label())
+        .and_then(|s| s.media.clone())
+        .ok_or_else(|| "Share this video editor with source media enabled.".into())
 }
 
 #[tauri::command]
@@ -99,6 +115,7 @@ fn listen(
     let stopped = Arc::new(AtomicBool::new(false));
     let (replies, rx) = mpsc::channel();
     let share = Share {
+        media: None,
         _endpoint: file.into_temp_path(),
         addr,
         stopped: stopped.clone(),

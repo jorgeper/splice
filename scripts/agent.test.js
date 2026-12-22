@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { checkCall, tools } from "../ui/agent-tools.js";
 import { checkCrop, editMarks, editVideo } from "../ui/agent-edit.js";
 import { tracker } from "../ui/tracking.js";
+import { activeTracks, mediaOperation } from "../ui/media.js";
 import { pose } from "../ui/motion.js";
 
 const editor = "editor-abcdefghijklmnop.json";
@@ -66,6 +67,31 @@ test("reject invalid edits before they reach history",()=>{
   expect(()=>editMarks([guide],"keyframes",{id:1,mode:"merge",keys:[{at:65}]},video)).toThrow();
   expect(()=>editVideo(edit,"timeline",{action:"delete",start:0,end:80},video)).toThrow();
   expect(()=>editVideo(edit,"webcam",{x:90},video)).toThrow();
+});
+
+test("raw media calls accept track IDs and a checkout, never agent-supplied paths",()=>{
+  const args={editor,revision:3,tracks:["screen","audio"]};
+  checkCall("splice_media_checkout",args);
+  expect(()=>checkCall("splice_media_checkout",{...args,tracks:["../private.mp4"]})).toThrow();
+  expect(()=>checkCall("splice_media_apply",{editor,revision:3,checkout:"splice-media-abcdefghijklmnop",output:"out.mp4"})).toThrow();
+  expect(activeTracks({audio:true},{"system.m4a":"new"})).toEqual(["screen","audio","system"]);
+  expect(activeTracks({audio:true},{})).toEqual(["screen","audio"]);
+});
+
+test("a concurrent edit stops a media import before switching or committing files",async ()=>{
+  let revision=4;
+  const calls=[];
+  const adapter={
+    session:{},busy:()=>false,state:()=>({revision}),
+    async process({action}) {
+      calls.push(action);
+      revision++;
+      return {media:{"screen.mp4":"updated"}};
+    },
+    switchMedia(){ throw Error("Unexpected switch"); }
+  };
+  await expect(mediaOperation.call(adapter,"apply",{checkout:"id"},4)).rejects.toThrow("Editor changed");
+  expect(calls).toEqual(["apply"]);
 });
 
 test("a guide follows a textured patch and reports when it is lost",()=>{

@@ -17,8 +17,9 @@ const root = join(home,".splice-mcp","server");
 const entry = join(root,"agent","server.mjs");
 const source = fileURLToPath(new URL("../",import.meta.url));
 const skills = join(home,roots[client],"skills");
-const files = ["splice-edit","splice-motion"].map(name=>[
-  join(source,"agent","skills",name,"SKILL.md"),join(skills,name,"SKILL.md")
+const files = ["splice-edit/SKILL.md","splice-motion/SKILL.md","splice-media/SKILL.md",
+  "splice-media/scripts/render.mjs"].map(file=>[
+  join(source,"agent","skills",file),join(skills,file)
 ]);
 for (const [src,dest] of files) {
   if (!mode && existsSync(dest) && readFileSync(dest,"utf8")!==readFileSync(src,"utf8")) {

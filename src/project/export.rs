@@ -240,18 +240,24 @@ pub(super) fn render(
     let camera = project.camera && project.edit.clips.iter().any(|c| !c.hidden);
     let mut sound = Vec::new();
     if format != Format::Gif {
-        if project.audio && project.edit.clips.iter().any(|c| !c.muted) {
+        if project.has(AUDIO) && project.edit.clips.iter().any(|c| !c.muted) {
             sound.push(AUDIO);
         }
-        if project.system && project.edit.clips.iter().any(|c| !c.system_muted) {
+        if project.has(SYSTEM) && project.edit.clips.iter().any(|c| !c.system_muted) {
             sound.push(SYSTEM);
         }
     }
     if destination.exists() {
         let existing = destination.canonicalize().map_err(error)?;
-        if project
-            .tracks()
-            .any(|name| path.with_file_name(name).canonicalize().as_ref().ok() == Some(&existing))
+        let replacement = existing.parent() == path.parent()
+            && existing
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("splice-") && super::media::base_name(n).is_some());
+        if replacement
+            || project.sources().any(|name| {
+                path.with_file_name(name).canonicalize().as_ref().ok() == Some(&existing)
+            })
         {
             return Err("Choose a new file. Export cannot replace a source recording.".into());
         }
@@ -271,7 +277,7 @@ pub(super) fn render(
     {
         command
             .args(["-protocol_whitelist", "file", "-f", "mov", "-i"])
-            .arg(path.with_file_name(track));
+            .arg(path.with_file_name(project.source(track)));
     }
     let images = tempfile::tempdir().map_err(error)?;
     let asset = |slot: usize| {

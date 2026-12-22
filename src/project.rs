@@ -1,4 +1,4 @@
-//! A project owns fixed, local source tracks. Only the edit list changes on save.
+//! A project keeps original recordings alongside non-destructive track replacements.
 use crate::{alert, error, recording, settings};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -22,6 +22,7 @@ use tempfile::NamedTempFile;
 
 mod effects;
 mod export;
+pub mod media;
 mod overview;
 #[cfg(test)]
 mod tests;
@@ -149,13 +150,18 @@ fn color_valid(color: &str) -> bool {
 }
 
 pub fn ffmpeg() -> Command {
+    media_command("ffmpeg")
+}
+
+fn media_command(name: &str) -> Command {
     #[cfg(target_os = "macos")]
-    let executable = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"]
+    let executable = ["/opt/homebrew/bin", "/usr/local/bin"]
         .into_iter()
-        .find(|p| Path::new(p).is_file())
-        .unwrap_or("ffmpeg");
+        .map(|p| Path::new(p).join(name))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| name.into());
     #[cfg(windows)]
-    let executable = "ffmpeg.exe";
+    let executable = format!("{name}.exe");
     let mut command = Command::new(executable);
     #[cfg(windows)]
     {
@@ -183,6 +189,8 @@ pub struct Clip {
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Edit {
+    #[serde(default, skip_serializing_if = "media::Versions::is_empty")]
+    media: media::Versions,
     clips: Vec<Clip>,
     #[serde(default)]
     crop: Crop,
@@ -241,6 +249,7 @@ impl Project {
             audio,
             system,
             edit: Edit {
+                media: Default::default(),
                 clips: vec![Clip {
                     start: 0,
                     end: frames,
@@ -265,10 +274,11 @@ impl Project {
     }
 
     fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1 | 2) || !supported_fps(self.fps) {
+        if !matches!(self.version, 1..=3) || !supported_fps(self.fps) {
             return Err("Unsupported Splice project version or frame rate.".into());
         }
         let edit = &self.edit;
+        self.validate_media()?;
         if let Some(r) = edit.frame_crop
             && (r.width < 2
                 || r.height < 2
@@ -438,7 +448,7 @@ impl Project {
         Ok(())
     }
 
-    fn tracks(&self) -> impl Iterator<Item = &'static str> {
+    fn tracks(&self) -> impl Iterator<Item = &str> {
         [
             Some(SCREEN),
             self.camera.then_some(CAMERA),
@@ -457,7 +467,12 @@ impl Project {
         let project: Self =
             serde_json::from_reader(file).map_err(|e| format!("Invalid Splice project: {e}"))?;
         project.validate()?;
-        for track in project.tracks() {
+        project.check_sources(path)?;
+        Ok(project)
+    }
+
+    fn check_sources(&self, path: &Path) -> Result<(), String> {
+        for track in self.sources() {
             if !path
                 .with_file_name(track)
                 .symlink_metadata()
@@ -468,16 +483,17 @@ impl Project {
                 ));
             }
         }
-        Ok(project)
+        Ok(())
     }
 
     fn save(&mut self, path: &Path) -> Result<(), String> {
         self.validate()?;
         let mut tmp =
             NamedTempFile::new_in(path.parent().ok_or("Missing project folder")?).map_err(error)?;
-        // Older editors would ignore aiOnly and burn guides into the video.
-        // Only require the newer reader while the project contains guides.
-        self.version = if self.edit.annotations.iter().any(|m| m.ai_only) {
+        // Old readers would silently use the wrong media or burn guides into the output.
+        self.version = if !self.edit.media.is_empty() {
+            3
+        } else if self.edit.annotations.iter().any(|m| m.ai_only) {
             2
         } else {
             1
@@ -611,6 +627,8 @@ pub async fn project_save(window: WebviewWindow, edit: Edit) -> Result<(), Strin
     let path = path(&window)?;
     let mut project = Project::load(&path)?;
     project.edit = edit;
+    project.validate_media()?;
+    project.check_sources(&path)?;
     project.save(&path)
 }
 
@@ -735,15 +753,17 @@ pub fn stream(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>) -> Resp
         .ok()
         .and_then(|p| p.get(ctx.webview_label()).cloned());
     let name = request.uri().path().trim_start_matches('/');
+    let Some(base) = media::base_name(name) else {
+        return Response::builder().status(404).body(vec![]).unwrap();
+    };
     let file = path
-        .filter(|_| matches!(name, SCREEN | CAMERA | AUDIO | SYSTEM))
         .map(|p| p.with_file_name(name))
         .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
         .and_then(|p| File::open(p).ok());
     let Some(file) = file else {
         return Response::builder().status(404).body(vec![]).unwrap();
     };
-    read_range(file, &request, name)
+    read_range(file, &request, base)
         .unwrap_or_else(|_| Response::builder().status(500).body(vec![]).unwrap())
 }
 

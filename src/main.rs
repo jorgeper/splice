@@ -393,6 +393,7 @@ fn main() {
             recording::movie::preview::movie_test,
             recording::movie::preview::movie_test_stop,
             project::project_info,
+            project::media::project_media,
             project::project_overview,
             project::project_save,
             project::project_asset,
