@@ -16,7 +16,7 @@ const audio = $("audio");
 const system = $("system");
 const pip = $("pip");
 const ink = $("ink");
-let annotating = false, showSource = false;
+let annotating = false, showSource = false, preparing = false;
 const tracks = [screen];
 const undo = [], redo = [];
 let project, edit, active, drag;
@@ -217,6 +217,7 @@ function pause() {
   mix.stop();
   for (const media of tracks) media.pause();
   $("play").textContent = "Play";
+  syncDrawing();
 }
 function tick() {
   if (!playing) return;
@@ -243,11 +244,11 @@ function tick() {
 function toggle() {
   if (playing) return pause();
   selectCamera(false);
-  annotate(false);
   if (frame >= duration()) seek(0);
   mix.start();
   for (const name of ["micGain","systemGain"]) setGain(name,edit[name]);
   playing = true;
+  syncDrawing();
   update();
   $("play").textContent = "Pause";
   for (const media of tracks) {
@@ -295,7 +296,6 @@ function change(next, at = frame) {
 }
 function history(from, to) {
   if (!from.length || exporting) return;
-  annotate(false);
   to.push({ edit, frame });
   const previous = from.pop();
   apply(previous.edit, previous.frame);
@@ -306,7 +306,6 @@ function split() {
 }
 function cut(keep) {
   if ($(keep ? "keep" : "delete").disabled) return;
-  annotate(false);
   const [from, to] = marked() ? range() : [active.offset, active.end];
   const clips = (keep ? slice : remove)(edit.clips, from, to);
   const trim = items => cutAnnotations(items,from,to,keep,project.width,project.height);
@@ -422,20 +421,37 @@ function noteTrack(track) {
   }
 }
 
+// The toolbar stays open until explicitly closed. Temporarily give the
+// picture to playback, effects or the webcam without resetting the tool.
+function syncDrawing() {
+  const enabled = !$("tools").hidden && !playing && !exporting && !preparing
+    && $("handles").hidden && $("fxTools").hidden;
+  if (enabled === annotating) return;
+  annotating = enabled;
+  ink.hidden = !edit.annotations.length && !enabled;
+  editor.setEditing(enabled);
+  paintEffects();
+}
+
+function resumeDrawing() {
+  pause();
+  closeFx();
+  selectCamera(false);
+}
+
 function annotate(on, id = null) {
-  if (on) closeFx();
-  annotating = on;
   $("tools").hidden = !on;
-  ink.hidden = !edit.annotations.length && !on;
   $("annotate").setAttribute("aria-expanded", String(on));
-  ink.classList.toggle("drawing", on);
-  if (on) {
-    pause();
-    selectCamera(false);
-  }
+  if (on) resumeDrawing();
+  syncDrawing();
   editor.select(id);
   paintEffects();
 }
+
+// A tool click can take over from a preview without another Annotate click.
+$("tools").addEventListener("click", event => {
+  if (!annotating && !event.target.closest("#done")) resumeDrawing();
+}, true);
 
 const editor = attachVideo({
   error: failed,
@@ -470,7 +486,7 @@ const editor = attachVideo({
     if (edit) markers();
   }
 });
-$("annotate").onclick = () => annotate(!annotating);
+$("annotate").onclick = () => annotate($("tools").hidden);
 $("done").onclick = () => annotate(false);
 $("resetFrame").onclick = () => change({ ...edit, frameCrop:null });
 $("fade").onchange = () => {
@@ -484,17 +500,20 @@ $("retime").onclick = () => {
 
 $("youtube").onclick = () => {
   pause();
-  annotate(false);
+  preparing = true;
   selectCamera(false);
+  $("prepare").addEventListener("close", () => {
+    preparing = false;
+    syncDrawing();
+  }, {once:true});
   prepare(project, edit, duration(), marked() ? range() : null, publish);
 };
 
 async function publish(format) {
   if (exporting) return;
   pause();
-  annotate(false);
-  selectCamera(false);
   exporting = true;
+  selectCamera(false);
   document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = true;
   try {
     await save();
@@ -512,6 +531,7 @@ async function publish(format) {
   } finally {
     await invoke("project_asset",new Uint8Array()).catch(failed);
     document.querySelector("header").inert = $("editor").inert = document.querySelector("main").inert = exporting = false;
+    syncDrawing();
   }
 }
 
@@ -519,7 +539,6 @@ async function publish(format) {
 $("editCamera").onclick = () => {
   if (!$("handles").hidden) return selectCamera(false);
   pause();
-  annotate(false);
   if (active.clip.hidden) clipOption("hidden", false);
   showSource = true;
   selectCamera(true);
@@ -533,6 +552,7 @@ function selectCamera(on) {
   $("editCamera").setAttribute("aria-pressed", String(on));
   $("editCamera").textContent = on ? "Done editing webcam" : active?.clip.hidden ? "Show & edit webcam" : "Edit webcam";
   $("handles").hidden = $("cameraTools").hidden = !on;
+  syncDrawing();
   paintEffects();
   if (!on) cropMode(false);
   else markers();
@@ -608,7 +628,12 @@ document.addEventListener("keydown", event => {
   else if (key === "i" || key === "o") mark(key === "i");
   else if (key === "s") split();
   else if (key === "delete" || key === "backspace") editor.selected ? $("remove").click() : selectedFx ? $("removeFx").click() : cut(false);
-  else if (key === "escape") { closeFx(); annotate(false); selectCamera(false); clearMarks(); }
+  else if (key === "escape") {
+    if (!$("fxTools").hidden) closeFx();
+    else if (!$("handles").hidden) selectCamera(false);
+    else annotate(false);
+    clearMarks();
+  }
   else if (["arrowleft", "arrowright"].includes(key) && (event.target.type !== "range" || event.target.id === "seek")) {
     pause();
     seek(frame + (key === "arrowleft" ? -1 : 1));
@@ -673,6 +698,7 @@ let fxTrack, selectedFx;
 function closeFx() {
   selectedFx = null;
   $("fxTools").hidden = true;
+  syncDrawing();
   for (const name of ["effects","sounds"]) {
     $(name+"Button").setAttribute("aria-expanded","false");
     $(name)?.querySelectorAll("button").forEach(b => b.removeAttribute("aria-pressed"));
@@ -680,7 +706,6 @@ function closeFx() {
 }
 function openFx(track,item=null) {
   pause();
-  annotate(false);
   selectCamera(false);
   closeFx();
   fxTrack = track;
@@ -698,6 +723,7 @@ function openFx(track,item=null) {
     $("kind").add(option);
   }
   $("fxTools").hidden = false;
+  syncDrawing();
   $("listen").hidden = !sound;
   $("removeFx").hidden = $("useRange").hidden = !item;
   $("insert").textContent = item ? "New…" : "Add";

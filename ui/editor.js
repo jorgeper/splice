@@ -325,7 +325,18 @@ function visible(mark) {
 // same tools, hit tests, selection handles and canvas drawing paths.
 export function attachVideo(callbacks) {
   video = callbacks;
+  let restoreOptions = false;
   return {
+    setEditing(enabled) {
+      canvas.classList.toggle("drawing",enabled);
+      if (!enabled) {
+        restoreOptions = !options.hidden;
+        showOptions(false);
+      }
+      syncInspector();
+      if (enabled && restoreOptions) showOptions(true);
+      render();
+    },
     setLayers(next) {
       layers = next;
       for (const m of next) nextId = Math.max(nextId, m.id + 1);
@@ -336,7 +347,7 @@ export function attachVideo(callbacks) {
     paint(at) {
       const changed = frame !== at;
       frame = at;
-      if (changed && selectedId !== null) syncInspector();
+      if (changed && selectedId !== null && canvas.classList.contains("drawing")) syncInspector();
       render();
     },
     select(id = null) {
@@ -346,7 +357,7 @@ export function attachVideo(callbacks) {
       showOptions(id !== null);
       render();
     },
-    get selected() { return selectedMark(); },
+    get selected() { return canvas.classList.contains("drawing") ? selectedMark() : null; },
     get drawing() { return !!(draft || dragEdit); },
     replace
   };
@@ -356,9 +367,10 @@ function render() {
   if (isVideo) {
     if (canvas.hidden || !viewport) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const selected = canvas.classList.contains("drawing") ? selectedMark() : null;
     for (const mark of layers) {
       if (!visible(mark)) continue;
-      const fade = mark.fade && mark.id !== selectedId ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
+      const fade = mark.fade && mark.id !== selected?.id ? Math.min(4, Math.floor((mark.end - mark.start - 1) / 2)) : 0;
       ctx.globalAlpha = fade ? Math.min(1, (frame - mark.start) / fade, (mark.end - frame) / fade) : 1;
       const current = preview(atFrame(mark));
       ctx.globalAlpha *= current.opacity ?? 1;
@@ -366,7 +378,6 @@ function render() {
     }
     ctx.globalAlpha = 1;
     if (draft) draw(draft);
-    const selected = selectedMark();
     if (selected && visible(selected) && !draft) drawSelection(preview(selected));
     return;
   }
@@ -649,7 +660,7 @@ function syncInspector() {
   const drawable=layers.filter(item=>item.type!=="crop");
   $("#backward").disabled=drawable[0]?.id===mark?.id;
   $("#forward").disabled=drawable.at(-1)?.id===mark?.id;
-  if (isVideo) video.inspect(mark, tool);
+  if (isVideo) video.inspect(canvas.classList.contains("drawing") ? mark : null, tool);
   else $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
 }
 function setProperty(key,value) {
@@ -718,7 +729,7 @@ $("#editText").onclick=()=>{
   openText(selectedMark());
 };
 document.addEventListener("keydown",event=>{
-  if (isVideo && ($("#tools").hidden || event.target.closest("#clipMenu"))) return;
+  if (isVideo && (!canvas.classList.contains("drawing") || event.target.closest("#clipMenu"))) return;
   if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
   if (event.key==="Escape" && (draft || dragEdit)) {
     cancelGesture();

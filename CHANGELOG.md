@@ -18,6 +18,8 @@ What changed for the people who use Splice, newest first.
 
 ### Changed
 
+- Keep the video annotation toolbar open through playback, cuts and other edits until you close it.
+
 - Video records at 30 fps by default. Choose 60 fps for motion or 20 fps for lighter capture. Frame timing now accounts for the time spent capturing the next frame.
 
 ### Fixed
