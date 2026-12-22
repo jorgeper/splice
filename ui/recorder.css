@@ -9,6 +9,7 @@ body { min-height: 0; display: flex; flex-direction: column; justify-content: fl
   height: 48px;
   padding-inline: var(--t-4) var(--t-2);
 }
+#grip { cursor: move; font-size: var(--t-text-sm); margin-right: auto; white-space: nowrap; }
 #timer { cursor: move; font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #stop { margin-inline-start: auto; }
 .stop-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }

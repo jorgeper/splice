@@ -35,6 +35,7 @@ const FPS: u32 = 10;
 pub(crate) const GIF_MAX_EDGE: u32 = 1280;
 /// The window with the timer and Stop button.
 const CONTROLS: &str = "recorder";
+const ARRANGE: &str = "arrange";
 /// Space between the selected area and the recording controls, in display units.
 const GAP: f64 = 12.;
 
@@ -77,6 +78,7 @@ struct Video {
 #[derive(Default)]
 pub struct Store {
     state: Mutex<Recording>,
+    arrangement: Mutex<Option<tauri::async_runtime::Sender<ArrangeAction>>>,
     preview: AtomicU64,
     next: AtomicU64,
     videos: Mutex<HashMap<String, Video>>,
@@ -144,7 +146,7 @@ fn controls(app: &AppHandle, monitor: bool) -> Result<WebviewWindow, String> {
 
 #[tauri::command]
 pub fn move_recorder(window: WebviewWindow) -> Result<(), String> {
-    if window.label() != CONTROLS {
+    if !matches!(window.label(), CONTROLS | ARRANGE) {
         return Err("Move the recording bar from its timer or webcam.".into());
     }
     window.start_dragging().map_err(error)
@@ -232,6 +234,100 @@ fn place_controls(
         ))
     }
     .map_err(error)
+}
+
+#[derive(Clone, Copy, serde::Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum ArrangeAction {
+    Adjust,
+    Cancel,
+    Record,
+}
+
+#[tauri::command]
+pub fn arrange_action(window: WebviewWindow, action: ArrangeAction) -> Result<(), String> {
+    if window.label() != ARRANGE {
+        return Err("Use the framing controls.".into());
+    }
+    if let Some(tx) = store(window.app_handle())
+        .arrangement
+        .lock()
+        .map_err(error)?
+        .as_ref()
+    {
+        let _ = tx.try_send(action);
+    }
+    Ok(())
+}
+
+// The display overlay must pass all clicks to the desktop while the user
+// moves other apps. Only the separate, draggable controls intercept input.
+#[tauri::command]
+pub async fn arrange_windows(
+    window: WebviewWindow,
+    session: State<'_, Session>,
+    region: Region,
+) -> Result<ArrangeAction, String> {
+    let app = window.app_handle();
+    if window.label() != "capture" || capturing(app) {
+        return Err("Choose a recording area first.".into());
+    }
+    let (bounds, image) = {
+        let guard = session.lock().map_err(error)?;
+        let shot = guard.as_ref().ok_or("Capture expired")?;
+        (shot.bounds, shot.image.dimensions())
+    };
+    let bar = WebviewWindowBuilder::new(app, ARRANGE, WebviewUrl::App("arrange.html".into()))
+        .title("Splice — Arrange windows")
+        .inner_size(436., 52.)
+        .decorations(false)
+        .resizable(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .build()
+        .map_err(error)?;
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    *store(app).arrangement.lock().map_err(error)? = Some(tx.clone());
+    bar.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = tx.try_send(ArrangeAction::Cancel);
+        }
+    });
+    let result = async {
+        place_controls(&bar, bounds, image, region)?;
+        platform::exclude_recording(&bar)?;
+        window.set_ignore_cursor_events(true).map_err(error)?;
+        bar.show().map_err(error)?;
+        #[cfg(target_os = "macos")]
+        {
+            // The selection overlay sits above normal floating windows.
+            let top = bar.clone();
+            bar.run_on_main_thread(move || {
+                if let Ok(ptr) = top.ns_window() {
+                    unsafe { &*ptr.cast::<objc2_app_kit::NSWindow>() }.setLevel(102);
+                }
+            })
+            .map_err(error)?;
+        }
+        bar.set_focus().map_err(error)?;
+        Ok::<_, String>(rx.recv().await.unwrap_or(ArrangeAction::Cancel))
+    }
+    .await;
+    let _ = bar.hide();
+    let _ = bar.destroy();
+    window.set_ignore_cursor_events(false).map_err(error)?;
+    store(app).arrangement.lock().map_err(error)?.take();
+    if matches!(result, Ok(ArrangeAction::Record | ArrangeAction::Adjust)) {
+        // The original foreground window may no longer be in the frame.
+        if let Some(shot) = session.lock().map_err(error)?.as_mut() {
+            shot.focus = None;
+        }
+    }
+    if !matches!(result, Ok(ArrangeAction::Record)) {
+        let _ = window.set_focus();
+    }
+    result
 }
 
 #[tauri::command]

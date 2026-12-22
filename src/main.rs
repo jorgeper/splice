@@ -375,6 +375,8 @@ fn main() {
             recording::recording_status,
             recording::recorder_frame,
             recording::move_recorder,
+            recording::arrange_windows,
+            recording::arrange_action,
             recording::recording_stop,
             recording::movie::movie_inputs,
             recording::movie::preview::movie_test,

@@ -1,3 +1,5 @@
+import { frameSize, positionFrame, stretchFrame } from "./framing.js";
+
 const { invoke, Channel } = window.__TAURI__.core;
 const image = document.querySelector("#frame");
 const box = document.querySelector("#selection");
@@ -15,6 +17,10 @@ const audio = document.querySelector("#audio");
 const camera = document.querySelector("#camera");
 const monitorCamera = document.querySelector("#monitor-camera");
 const guide = document.querySelector("#guide");
+const framing = document.querySelector("#framing");
+const frameSizeSelect = document.querySelector("#frame-size");
+const arrange = document.querySelector("#arrange");
+let frameDrag;
 const check = document.querySelector("#check");
 const preview = document.querySelector("#preview");
 const level = document.querySelector("#level");
@@ -26,7 +32,7 @@ const storage = document.querySelector("#storage");
 const guidance = storage.textContent;
 let loadingInputs = false;
 let generation = 0;
-// idle, loading, selecting, ready (an area to record is chosen), finishing
+// idle, loading, selecting, ready, framing (dragging), arranging (click-through), finishing
 let phase = "idle";
 // "screenshot" finishes on release; "recording" asks before it starts.
 let mode = "screenshot";
@@ -85,6 +91,7 @@ function showHint() {
 window.startCapture = async (captureMode = "screenshot") => {
   if (phase !== "idle") return;
   phase = "loading";
+  clearFrame();
   document.body.classList.remove("guiding");
   box.hidden = true;
   document.querySelector("#system").checked = false;
@@ -120,7 +127,8 @@ window.startCapture = async (captureMode = "screenshot") => {
 function placeToolbar() {
   const region = chosen && !box.hidden && (chosen.width !== image.naturalWidth || chosen.height !== image.naturalHeight);
   guide.parentElement.hidden = !region;
-  if (region) hint.hidden = true;
+  arrange.disabled = loadingInputs;
+  if (region || framing.value) hint.hidden = true;
   else showHint();
   monitorCamera.parentElement.hidden = !camera.value;
   const area = box.getBoundingClientRect();
@@ -128,6 +136,13 @@ function placeToolbar() {
   const width = toolbar.offsetWidth;
   const height = toolbar.offsetHeight;
   const gap = 12;
+  if (framing.value) {
+    // Keep the middle of the guide free even on a small laptop display.
+    const right = innerWidth - area.right >= area.left;
+    toolbar.style.left = (right ? Math.max(gap, innerWidth - width - gap) : gap) + "px";
+    toolbar.style.top = Math.max(gap, (innerHeight - height) / 2) + "px";
+    return;
+  }
   const left = Math.max(gap, Math.min(area.left + (area.width - width) / 2, innerWidth - width - gap));
   const top = area.bottom + gap + height <= innerHeight - gap ? area.bottom + gap
     : area.top - gap - height >= gap ? area.top - gap - height
@@ -135,6 +150,113 @@ function placeToolbar() {
   toolbar.style.left = left + "px";
   toolbar.style.top = top + "px";
 }
+
+const display = () => ({ width:image.naturalWidth, height:image.naturalHeight });
+function pixelPoint(event) {
+  const { x, y } = point(event);
+  return { x:Math.round(x * image.naturalWidth / innerWidth), y:Math.round(y * image.naturalHeight / innerHeight) };
+}
+
+function useRegion() {
+  if (!source.querySelector("[value=region]")) source.add(new Option("Selected region", "region"));
+  source.value = "region";
+  pointerButton.hidden = false;
+}
+
+function showFrame(region) {
+  chosen = region;
+  const { width, height } = display();
+  Object.assign(box.style, {
+    left: `${100 * chosen.x / width}%`, top: `${100 * chosen.y / height}%`,
+    width: `${100 * chosen.width / width}%`, height: `${100 * chosen.height / height}%`
+  });
+  box.hidden = false;
+  size.textContent = `${chosen.width} × ${chosen.height}`;
+  const ratio = framing.value === "short" ? "Short 9:16" : "YouTube 16:9";
+  document.querySelector("#frame-label").textContent = `${ratio} · ${size.textContent}`;
+}
+
+function clearFrame() {
+  framing.value = "";
+  document.body.classList.remove("framed");
+  document.querySelector("#size-row").hidden = arrange.parentElement.hidden = true;
+  frameDrag = null;
+}
+
+function centerFrame() {
+  const screen = display();
+  const requested = Number(frameSizeSelect.value);
+  const short = framing.value === "short";
+  const inset = frameSizeSelect.value === "inset" ? 0.8 : 1;
+  const size = requested
+    ? { width: short ? requested : requested * 16/9, height: short ? requested * 16/9 : requested }
+    : frameSize(framing.value, screen.width * inset, screen.height * inset);
+  showFrame(positionFrame(size, (screen.width-size.width)/2, (screen.height-size.height)/2, screen));
+  placeToolbar();
+}
+
+framing.onchange = () => {
+  if (!framing.value) {
+    clearFrame();
+    source.value = "";
+    return updateSource();
+  }
+  useRegion();
+  document.body.classList.add("framed");
+  document.querySelector("#size-row").hidden = arrange.parentElement.hidden = false;
+  const short = framing.value === "short";
+  const screen = display();
+  const largest = frameSize(framing.value, screen.width, screen.height);
+  const custom = new Option("Custom", "custom");
+  custom.disabled = true;
+  const inset = frameSize(framing.value, screen.width * 0.8, screen.height * 0.8);
+  frameSizeSelect.replaceChildren(
+    new Option(`Inset · ${inset.width} × ${inset.height}`, "inset"),
+    new Option(`Fit display · ${largest.width} × ${largest.height}`, ""), custom);
+  // Leave a visible border around the frame on a matching display.
+  frameSizeSelect.value = largest.width > screen.width * .95 && largest.height > screen.height * .95 ? "inset" : "";
+  for (const q of short ? [720, 1080] : [720, 1080, 1440, 2160]) {
+    const w = short ? q : q * 16/9, h = short ? q * 16/9 : q;
+    if (w <= screen.width && h <= screen.height) frameSizeSelect.add(new Option(`${q}p · ${w} × ${h}`, String(q)));
+  }
+  centerFrame();
+};
+frameSizeSelect.onchange = centerFrame;
+
+function dragFrame(event) {
+  const end = pixelPoint(event);
+  const { start, origin, original, corner, move } = frameDrag;
+  if (Math.hypot(end.x - origin.x, end.y - origin.y) < 4) {
+    frameSizeSelect.value = frameDrag.size;
+    return showFrame(original);
+  }
+  const region = move
+    ? positionFrame(original, original.x + end.x - start.x, original.y + end.y - start.y, display())
+    : stretchFrame(framing.value, start, end, display(), corner);
+  if (!region) return;
+  showFrame(region);
+  if (!move) frameSizeSelect.value = "custom";
+}
+
+arrange.onclick = async () => {
+  if (phase !== "ready" || loadingInputs) return;
+  phase = "arranging";
+  try {
+    await stopTest();
+    document.body.classList.add("guiding");
+    const action = await invoke("arrange_windows", { region:chosen });
+    phase = "ready";
+    if (action === "record") return startRecording();
+    document.body.classList.remove("guiding");
+    if (action === "cancel") return finish();
+    placeToolbar();
+  } catch (error) {
+    document.body.classList.remove("guiding");
+    phase = "ready";
+    await finish();
+    await invoke("report", { message:String(error) });
+  }
+};
 
 function fullScreen() {
   chosen = { x: 0, y: 0, width: image.naturalWidth, height: image.naturalHeight };
@@ -150,6 +272,7 @@ function videoProject() {
   loadInputs();
 }
 function updateSource() {
+  if (source.value !== "region") clearFrame();
   const windowSelected = source.value !== "" && source.value !== "region";
   pointerButton.hidden = windowSelected;
   box.hidden = windowSelected;
@@ -248,6 +371,8 @@ async function loadInputs() {
     if (run !== generation || phase !== "ready") return;
   }
   inputs.hidden = format.value !== "project";
+  clearFrame();
+  storage.classList.remove("problem");
   pointerButton.hidden = false;
   box.hidden = false;
   size.textContent = `${chosen.width} × ${chosen.height}`;
@@ -272,7 +397,10 @@ async function loadInputs() {
     storage.textContent = guidance;
     loadingInputs = record.disabled = false;
   } catch (reason) {
-    if (run === generation) storage.textContent = String(reason);
+    if (run === generation) {
+      storage.classList.add("problem");
+      storage.textContent = String(reason);
+    }
   }
   if (phase === "ready") placeToolbar();
 }
@@ -314,6 +442,19 @@ async function startRecording() {
 document.addEventListener("pointerdown", event => {
   if ((phase !== "selecting" && phase !== "ready") || event.button !== 0 || toolbar.contains(event.target) || hint.contains(event.target)) return;
   event.preventDefault();
+  if (framing.value) {
+    const corner = event.target.dataset.corner;
+    const move = !corner && box.contains(event.target);
+    const start = corner ? {
+      x:chosen.x + (corner.includes("w") ? chosen.width : 0),
+      y:chosen.y + (corner.includes("n") ? chosen.height : 0)
+    } : pixelPoint(event);
+    frameDrag = { start, original:chosen, origin:pixelPoint(event), size:frameSizeSelect.value, corner, move, pointer:event.pointerId };
+    phase = "framing";
+    toolbar.hidden = true;
+    document.body.setPointerCapture(event.pointerId);
+    return;
+  }
   // Dragging again chooses another area.
   if (testing || !check.hidden) stopTest();
   phase = "selecting";
@@ -324,6 +465,7 @@ document.addEventListener("pointerdown", event => {
   document.body.setPointerCapture(event.pointerId);
 });
 document.addEventListener("pointermove", event => {
+  if (frameDrag?.pointer === event.pointerId) return dragFrame(event);
   if (!anchor || phase !== "selecting") return;
   const end = point(event);
   box.hidden = false;
@@ -335,6 +477,13 @@ document.addEventListener("pointermove", event => {
   });
 });
 document.addEventListener("pointerup", event => {
+  if (frameDrag?.pointer === event.pointerId) {
+    dragFrame(event);
+    frameDrag = null;
+    phase = "ready";
+    placeToolbar();
+    return;
+  }
   if (!anchor || phase !== "selecting") return;
   const end = point(event);
   const px = x => Math.round(x * image.naturalWidth / innerWidth);
@@ -350,11 +499,7 @@ document.addEventListener("pointerup", event => {
   } else if (region) {
     chosen = region;
     phase = "ready";
-    if (!inputs.hidden) {
-      if (!source.querySelector("[value=region]")) source.add(new Option("Selected region", "region"));
-      source.value = "region";
-      pointerButton.hidden = false;
-    }
+    if (!inputs.hidden) useRegion();
     size.textContent = `${width} × ${height}`;
     placeToolbar();
     record.focus();
@@ -368,11 +513,21 @@ document.addEventListener("pointerup", event => {
     }
   }
 });
+document.addEventListener("lostpointercapture", event => {
+  if (frameDrag?.pointer !== event.pointerId) return;
+  showFrame(frameDrag.original);
+  frameSizeSelect.value = frameDrag.size;
+  frameDrag = null;
+  phase = "ready";
+  placeToolbar();
+});
 document.addEventListener("pointercancel", () => {
   if (phase === "selecting") finish();
 });
 document.addEventListener("keydown", event => {
-  if (event.key === "Escape") finish();
+  if (event.key === "Escape" && frameDrag) {
+    document.body.releasePointerCapture(frameDrag.pointer);
+  } else if (event.key === "Escape") finish();
   else if (event.target.closest("select") || (event.key === "Enter" && event.target.closest("button"))) return;
   else if (event.key === "Enter" && phase === "ready") {
     event.preventDefault();

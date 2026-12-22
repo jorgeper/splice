@@ -1,7 +1,13 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Splice</title>
 <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="capture.css">
-<body><img id="frame" alt="" draggable="false"><div id="selection" hidden></div>
+<body><img id="frame" alt="" draggable="false"><div id="selection" hidden>
+  <div id="frame-tools">
+    <span id="frame-label"></span>
+    <span data-corner="nw"></span><span data-corner="ne"></span>
+    <span data-corner="sw"></span><span data-corner="se"></span>
+  </div>
+</div>
 <div id="recording-hint" class="overlay-pill" hidden>
   <strong id="capture-mode"></strong><span>Drag to select · Esc cancels</span>
   <span id="recording-options" hidden>
@@ -12,6 +18,16 @@
 <div id="recording-toolbar" class="overlay-bar" role="toolbar" aria-label="Record this area" hidden>
   <div id="inputs" hidden>
     <label>Capture<select class="t-select" id="source" aria-label="Screen or window"></select></label>
+    <label>Framing<select class="t-select" id="framing">
+      <option value="">Free selection</option>
+      <option value="wide">YouTube video · 16:9</option>
+      <option value="short">YouTube Short · 9:16</option>
+    </select></label>
+    <label id="size-row" hidden>Frame size<select class="t-select" id="frame-size"></select></label>
+    <div id="arrange-row" hidden>
+      <small>Drag the frame or its corners. Arrange your app inside before recording.</small>
+      <button class="t-btn small" id="arrange">Arrange windows</button>
+    </div>
     <label>Frame rate<select class="t-select" id="fps">
       <option value="20">20 fps · Lower CPU use</option>
       <option value="30" selected>30 fps · Standard</option>
@@ -41,4 +57,4 @@
   <button type="button" class="t-btn danger" id="start-recording" title="Record (Enter)"><svg class="record-icon" aria-hidden="true"><use href="tofu/icons.svg#circle"></use></svg>Record</button>
   </div>
 </div>
-<script src="capture.js"></script></body></html>
+<script type="module" src="capture.js"></script></body></html>

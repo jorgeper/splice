@@ -6,6 +6,7 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
+- Frame a YouTube video or Short before recording. Move or resize the guide, then choose Arrange windows to position your app inside it.
 - Optionally sign in to Google and upload a prepared MP4 to YouTube. Review the file, audience and visibility first. Uploads default to private.
 - Export a high-quality MP4 at source size or prepare YouTube videos up to 4K and vertical Shorts up to 1080p. Preview the crop and export just a marked range without changing the project.
 - Record computer audio alongside your microphone or on its own. Each has a separate waveform and mute control for each clip.

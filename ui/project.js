@@ -536,6 +536,13 @@ document.addEventListener("keydown", event => {
 async function open() {
   document.body.inert = true;
   project = await invoke("project_info");
+  // Start YouTube export in the recorded orientation, including on reopen.
+  const short = project.width * 16 === project.height * 9;
+  if (short) $("aspect").value = "short";
+  if (short || project.width * 9 === project.height * 16) {
+    const quality = short ? project.width : project.height;
+    if ((short ? [720,1080] : [720,1080,1440,2160]).includes(quality)) $("quality").value = String(quality);
+  }
   edit = { ...project.edit, annotations:project.edit.annotations.map(readMark) };
   ink.width = project.width;
   ink.height = project.height;
