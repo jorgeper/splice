@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><title>Splice — Test computer audio</title>
+  <link rel="stylesheet" href="tofu/tofu.css"><link rel="stylesheet" href="app.css"><link rel="stylesheet" href="recorder.css">
+</head>
+<body id="sound-test">
+  <header>
+    <strong id="grip" title="Drag to move this bar">⠿ Test computer audio</strong>
+    <meter id="level" min="0" max="100" value="0" aria-label="Computer audio level"></meter>
+    <button id="done" class="t-btn small" title="Return to recording setup">Done</button>
+  </header>
+  <main>
+    <select id="system" class="t-select" aria-label="Computer audio"></select>
+    <button id="find" class="t-btn small">Find sound</button>
+  </main>
+  <small id="feedback" role="status">Start a video in your browser, then click Find sound.</small>
+  <script type="module" src="sound-test.js"></script>
+</body>
+</html>

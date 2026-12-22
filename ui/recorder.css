@@ -15,4 +15,9 @@ body { min-height: 0; display: flex; flex-direction: column; justify-content: fl
 #silent { font-size: 10px; color: var(--t-text); }
 #timer { cursor: move; font-family: var(--t-mono); font-size: var(--t-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 #stop { margin-inline-start: auto; }
+#sound-test { padding: 8px 12px; justify-content: space-between; }
+#sound-test header, #sound-test main { display: flex; gap: var(--t-2); align-items: center; }
+#sound-test select, #sound-test meter { flex: 1; min-width: 0; }
+#sound-test meter { height: 16px; }
+#sound-test #feedback { color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stop-icon { width: 10px; height: 10px; fill: currentColor; stroke: none; }

@@ -72,6 +72,7 @@ body:has(#recording-hint:not([hidden])) #frame { filter: brightness(.72); }
 #inputs > label, .device { display: flex; align-items: center; justify-content: space-between; gap: var(--t-2); margin-bottom: var(--t-2); }
 .overlay-bar .choice, #inputs .choice { display: flex; align-items: center; justify-content: flex-start; gap: var(--t-1); font-size: var(--t-text-sm); }
 .guiding #frame, .guiding #recording-toolbar, .guiding #recording-hint { display: none; }
+.testing-sound #selection { display: none; }
 .guiding #selection { outline: 2px solid #ffc55f; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%); }
 #inputs select { width: 300px; text-overflow: ellipsis; }
 #inputs .device select { margin-left: auto; width: 228px; }
@@ -82,7 +83,7 @@ body:has(#recording-hint:not([hidden])) #frame { filter: brightness(.72); }
 #feedback { display: block; overflow-wrap: anywhere; max-width: 420px; max-height: 80px; overflow: auto; margin: auto; }
 #sound-search { display: flex; align-items: center; gap: var(--t-2); justify-content: space-between; max-width: 420px; margin-bottom: var(--t-2); }
 #sound-hint { line-height: 1.4; color: var(--t-muted); }
-#find-sound { flex: none; }
+#sound-search button { flex: none; }
 #storage { display: block; max-width: 420px; margin-block: var(--t-2); color: var(--t-muted); }
 .overlay-bar [hidden], .overlay-bar[hidden], .overlay-pill[hidden] { display: none !important; }
 .overlay-bar {

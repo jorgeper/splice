@@ -38,6 +38,7 @@ pub(crate) const GIF_MAX_EDGE: u32 = 1280;
 /// The window with the timer and Stop button.
 const CONTROLS: &str = "recorder";
 const ARRANGE: &str = "arrange";
+const SOUND_TEST: &str = "sound-test";
 /// Space between the selected area and the recording controls, in display units.
 const GAP: f64 = 12.;
 
@@ -149,7 +150,7 @@ fn controls(app: &AppHandle, monitor: bool) -> Result<WebviewWindow, String> {
 
 #[tauri::command]
 pub fn move_recorder(window: WebviewWindow) -> Result<(), String> {
-    if !matches!(window.label(), CONTROLS | ARRANGE) {
+    if !matches!(window.label(), CONTROLS | ARRANGE | SOUND_TEST) {
         return Err("Move the recording bar from its timer or webcam.".into());
     }
     window.start_dragging().map_err(error)
@@ -239,18 +240,31 @@ fn place_controls(
     .map_err(error)
 }
 
-#[derive(Clone, Copy, serde::Deserialize, Serialize, PartialEq)]
+#[derive(serde::Deserialize, Serialize)]
+pub struct SoundSetup {
+    selected: String,
+    devices: Vec<(String, String)>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ArrangeAction {
     Adjust,
     Cancel,
     Record,
+    Sound(String),
 }
 
 #[tauri::command]
 pub fn arrange_action(window: WebviewWindow, action: ArrangeAction) -> Result<(), String> {
-    if window.label() != ARRANGE {
-        return Err("Use the framing controls.".into());
+    if !matches!(
+        (window.label(), &action),
+        (
+            ARRANGE,
+            ArrangeAction::Adjust | ArrangeAction::Cancel | ArrangeAction::Record
+        ) | (SOUND_TEST, ArrangeAction::Sound(_) | ArrangeAction::Cancel)
+    ) {
+        return Err("Use the floating controls.".into());
     }
     if let Some(tx) = store(window.app_handle())
         .arrangement
@@ -270,6 +284,7 @@ pub async fn arrange_windows(
     window: WebviewWindow,
     session: State<'_, Session>,
     region: Region,
+    sound: Option<SoundSetup>,
 ) -> Result<ArrangeAction, String> {
     let app = window.app_handle();
     if window.label() != "capture" || capturing(app) {
@@ -280,16 +295,25 @@ pub async fn arrange_windows(
         let shot = guard.as_ref().ok_or("Capture expired")?;
         (shot.bounds, shot.image.dimensions())
     };
-    let bar = WebviewWindowBuilder::new(app, ARRANGE, WebviewUrl::App("arrange.html".into()))
-        .title("Splice — Arrange windows")
-        .inner_size(436., 52.)
-        .decorations(false)
-        .resizable(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .visible(false)
-        .build()
-        .map_err(error)?;
+    let testing = sound.is_some();
+    let bar = if let Some(setup) = sound {
+        let data = serde_json::to_string(&setup).map_err(error)?;
+        WebviewWindowBuilder::new(app, SOUND_TEST, WebviewUrl::App("sound-test.html".into()))
+            .title("Splice — Test computer audio")
+            .initialization_script(format!("window.soundSetup = {data};"))
+            .inner_size(464., 116.)
+    } else {
+        WebviewWindowBuilder::new(app, ARRANGE, WebviewUrl::App("arrange.html".into()))
+            .title("Splice — Arrange windows")
+            .inner_size(436., 52.)
+    }
+    .decorations(false)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .visible(false)
+    .build()
+    .map_err(error)?;
     let (tx, mut rx) = tauri::async_runtime::channel(1);
     *store(app).arrangement.lock().map_err(error)? = Some(tx.clone());
     bar.on_window_event(move |event| {
@@ -317,6 +341,10 @@ pub async fn arrange_windows(
         Ok::<_, String>(rx.recv().await.unwrap_or(ArrangeAction::Cancel))
     }
     .await;
+    if testing {
+        // Also release the audio stream if the bar closed via Alt+F4.
+        movie::preview::movie_test_stop(app.clone());
+    }
     let _ = bar.hide();
     let _ = bar.destroy();
     window.set_ignore_cursor_events(false).map_err(error)?;

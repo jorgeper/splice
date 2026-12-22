@@ -209,8 +209,7 @@ pub(super) fn test(
             let _ = tx.try_send(error(e));
         },
     )?;
-    let start = Instant::now();
-    while !canceled() && start.elapsed() < Duration::from_secs(10) {
+    while !canceled() {
         match rx.recv_timeout(Duration::from_millis(80)) {
             Ok(e) => return Err(e),
             Err(mpsc::RecvTimeoutError::Disconnected) => {

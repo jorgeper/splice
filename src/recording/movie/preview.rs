@@ -22,7 +22,9 @@ pub fn movie_test_stop(app: AppHandle) -> u64 {
 
 #[tauri::command]
 pub async fn find_playback(window: WebviewWindow, generation: u64) -> Result<Vec<String>, String> {
-    if window.label() != "capture" || !window.is_visible().map_err(error)? {
+    if !matches!(window.label(), "capture" | recording::SOUND_TEST)
+        || !window.is_visible().map_err(error)?
+    {
         return Err("Find sound from the video recording controls.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -45,7 +47,8 @@ pub async fn movie_test(
     system: bool,
     frames: Channel<Response>,
 ) -> Result<(), String> {
-    if window.label() != "capture" || !window.is_visible().map_err(error)? {
+    let floating = window.label() == recording::SOUND_TEST && system && !camera;
+    if !floating && (window.label() != "capture" || !window.is_visible().map_err(error)?) {
         return Err("Test inputs from the video recording controls.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -58,7 +61,10 @@ pub async fn movie_test(
             return Ok(());
         }
         if system {
-            return super::system::test(&id, canceled, |level| {
+            let started = Instant::now();
+            let finished =
+                || canceled() || (!floating && started.elapsed() >= Duration::from_secs(10));
+            return super::system::test(&id, finished, |level| {
                 frames.send(Response::new(vec![level])).map_err(error)
             });
         }

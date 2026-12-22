@@ -1,3 +1,4 @@
+import { playbackOptions } from "./playback.js";
 import { frameSize, positionFrame, stretchFrame } from "./framing.js";
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -17,6 +18,7 @@ const audio = document.querySelector("#audio");
 const system = document.querySelector("#system");
 const soundHint = document.querySelector("#sound-hint");
 const findSound = document.querySelector("#find-sound");
+const testInApps = document.querySelector("#test-in-apps");
 const soundPrompt = soundHint.textContent;
 const testSystem = document.querySelector("#test-system");
 const camera = document.querySelector("#camera");
@@ -243,6 +245,30 @@ function dragFrame(event) {
   if (!move) frameSizeSelect.value = "custom";
 }
 
+testInApps.onclick = async () => {
+  if (phase !== "ready" || loadingInputs) return;
+  phase = "arranging";
+  try {
+    await stopTest();
+    document.body.classList.add("guiding", "testing-sound");
+    const devices = Array.from(system.options).filter(o => o.value).map(o => [o.value, o.text]);
+    const action = await invoke("arrange_windows", {
+      region: chosen, sound: { selected: system.value, devices }
+    });
+    if (typeof action?.sound === "string") {
+      system.value = action.sound;
+      await system.onchange();
+    }
+  } catch (error) {
+    check.hidden = false;
+    feedback.textContent = String(error);
+  } finally {
+    document.body.classList.remove("guiding", "testing-sound");
+    phase = "ready";
+    placeToolbar();
+  }
+};
+
 arrange.onclick = async () => {
   if (phase !== "ready" || loadingInputs) return;
   phase = "arranging";
@@ -294,16 +320,8 @@ function updateSource() {
 }
 
 function soundDevices(devices, problem) {
-  system.replaceChildren(new Option("Off", ""));
-  for (const [kind, label] of [["output","Playback devices"],["input","Audio inputs and mixes"]]) {
-    const group = document.createElement("optgroup");
-    group.label = label;
-    for (const [id, name] of devices) {
-      if (id.startsWith(kind + ":")) group.append(new Option(name, id));
-    }
-    if (group.childElementCount) system.append(group);
-  }
-  system.disabled = !devices.length;
+  playbackOptions(system, devices);
+  testInApps.disabled = system.disabled;
   soundHint.parentElement.hidden = false;
   findSound.hidden = !devices.some(([id]) => id.startsWith("output:"));
   soundHint.textContent = problem || (system.disabled ? "No computer audio devices found. Connect a device and reopen the recorder." : soundPrompt);
