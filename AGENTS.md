@@ -10,7 +10,7 @@ They read this table. `spacemonkey-setup` wrote it; change a row by hand when it
 | | |
 |---|---|
 | Kind | client app |
-| Worktrees | `../splice-work/<slug>` (beside the main checkout), on the branch `work/<slug>` |
+| Worktrees | `../../src-worktrees/splice/<slug>` (beside the folder the clones are in), on the branch `work/<slug>` |
 | After making a worktree | `bun install --frozen-lockfile` |
 | Check before landing | `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, then `cargo test --locked` |
 | Try a change | On macOS, build and open the signed development bundle as described in README.md. On Windows, use `cargo run --locked`. |
