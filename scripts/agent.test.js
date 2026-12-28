@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { checkCall, tools } from "../ui/agent-tools.js";
-import { checkCrop, editMarks, editVideo } from "../ui/agent-edit.js";
+import { checkCrop, editMarks, editVideo, inFrame } from "../ui/agent-edit.js";
 import { tracker } from "../ui/tracking.js";
 import { activeTracks, mediaOperation } from "../ui/media.js";
 import { pose } from "../ui/motion.js";
@@ -122,4 +122,14 @@ test("track settings, clip options and timed effects use the shared edited timel
   expect(next.clips[1]).toMatchObject({start:15,muted:true});
   expect(next.effects[0]).toMatchObject({start:8,end:20,amount:150});
   expect(edit.effects).toHaveLength(0);
+});
+
+test("an edit with a point outside the frame is known before it is saved",()=>{
+  const pen = {type:"pen",a:{x:40,y:2},b:{x:90,y:6},points:[{x:60,y:4},{x:90,y:6}],start:0,end:20};
+  expect(inFrame([pen],video)).toBe(true);
+  // A stroke with an arrowhead, resized about a corner of its box above the frame.
+  const squeezed = {...pen,a:{x:40,y:-3},points:[{x:60,y:-1},{x:90,y:6}]};
+  expect(inFrame([pen,squeezed],video)).toBe(false);
+  expect(inFrame([{...pen,keys:[{at:5,ease:"linear",points:[[40,2],[60,4],[video.width+1,6]]}]}],video)).toBe(false);
+  expect(inFrame([{...pen,b:{x:video.width,y:video.height},points:[{x:video.width,y:video.height}]}],video)).toBe(true);
 });

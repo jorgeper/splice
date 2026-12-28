@@ -1,7 +1,7 @@
 import { activeTracks, mediaOperation, recordings } from "./media.js";
 import { trackGuide } from "./tracking.js";
 import { connectAgent } from "./agent.js";
-import { checkRange, editVideo } from "./agent-edit.js";
+import { checkRange, editVideo, inFrame } from "./agent-edit.js";
 import { length, locate, remove, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
 import { timelineView } from "./timeline-view.js";
@@ -298,6 +298,7 @@ function change(next, at = frame) {
     return failed("Crossfades need a preceding frame and cannot overlap each other.");
   }
   if (next.clips.length > 256) return failed("A project can contain up to 256 clips.");
+  if (!inFrame(next.annotations, project)) return failed("Keep annotations inside the frame.");
   if (!next.clips.length || JSON.stringify(edit) === JSON.stringify(next)) return;
   undo.push({ edit, frame });
   if (undo.length > 100) undo.shift();

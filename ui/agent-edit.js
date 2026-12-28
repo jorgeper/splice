@@ -21,6 +21,14 @@ function validateMark(mark,doc) {
   }
 }
 
+// Whether every point of every annotation, in each of its keyframes, lies in
+// the frame. The project file cannot hold a point outside it: saving such an
+// edit is refused, and with it every save that follows.
+export function inFrame(marks,{width,height}) {
+  return marks.every(mark=>[geometry(mark),...(mark.keys ?? [])].every(k=>
+    k.points.every(([x,y])=>x>=0 && y>=0 && x<=width && y<=height)));
+}
+
 function animate(mark,{mode,keys},doc) {
   const timeline = new Map(mode==="replace" ? [] : (mark.keys ?? []).map(k=>[k.at,k]));
   for (const key of keys) {

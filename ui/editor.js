@@ -638,6 +638,10 @@ function transformMark({original,origin,handle},p) {
       const resize = pt => ({x:stretch(pt.x,"x"),y:stretch(pt.y,"y")});
       const points = original.points.map(resize);
       const a = resize(original.a);
+      // The handles of a stroke with an arrowhead lie around the arrowhead
+      // too, which may reach past the frame. Scaling about such a corner can
+      // carry the stroke's own points outside, where a video cannot keep them.
+      if (isVideo && [a,...points].some(p => p.x < 0 || p.x > canvas.width || p.y < 0 || p.y > canvas.height)) return original;
       return {...original,a,b:points.at(-1) ?? a,points};
     }
     return {...original,a:fixed,b:target};
