@@ -364,6 +364,25 @@ mod tests {
     }
 
     #[test]
+    fn a_project_whose_replaced_track_is_gone_can_go_back_to_the_recording() {
+        let (dir, path) = fixture();
+        let replaced = "splice-abcdefghijklmnop-screen.mp4";
+        fs::write(dir.path().join(replaced), b"replaced").unwrap();
+        let mut project = Project::load(&path).unwrap();
+        project.edit.media.insert(SCREEN.into(), replaced.into());
+        project.save(&path).unwrap();
+        // Deleted by hand, as a large file that looks left over.
+        fs::remove_file(dir.path().join(replaced)).unwrap();
+        let mut edit = Project::read(&path).unwrap().edit;
+        // An edit that still uses the missing file is refused, as before.
+        assert!(crate::project::save_edit(&path, edit.clone()).is_err());
+        // Restore original media.
+        edit.media.clear();
+        crate::project::save_edit(&path, edit).unwrap();
+        assert!(Project::load(&path).unwrap().edit.media.is_empty());
+    }
+
+    #[test]
     fn reject_unrelated_files_missing_tracks_and_wrong_kinds() {
         let (_dir, path) = fixture();
         let mut project = Project::load(&path).unwrap();

@@ -633,12 +633,17 @@ pub async fn project_overview(
 
 #[tauri::command]
 pub async fn project_save(window: WebviewWindow, edit: Edit) -> Result<(), String> {
-    let path = path(&window)?;
-    let mut project = Project::load(&path)?;
+    save_edit(&path(&window)?, edit)
+}
+
+fn save_edit(path: &Path, edit: Edit) -> Result<(), String> {
+    // The tracks the file names now need not be there, only those of the
+    // edit: going back to the recording must work when a replacement is gone.
+    let mut project = Project::read(path)?;
     project.edit = edit;
     project.validate_media()?;
-    project.check_sources(&path)?;
-    project.save(&path)
+    project.check_sources(path)?;
+    project.save(path)
 }
 
 #[tauri::command]
