@@ -4,6 +4,14 @@ What changed for the people who use Splice, newest first.
 
 ## Unreleased
 
+### Added
+
+- Open an image that is already a file in the screenshot editor on Windows: right-click it in Explorer and choose **Open with**, then **Splice**. It takes PNG, JPG, WebP, BMP and GIF, a GIF as its first frame. The file itself is never changed, and no copy lands in the screenshot folder. The installer adds Splice to Open with and leaves your default apps as they are.
+
+### Changed
+
+- Starting Splice on Windows while it already runs no longer starts a second one with a second tray icon.
+
 ### Fixed
 
 - Video recorded on Windows is smooth. At 60 fps a recording of a fast display repeated about three frames a second and jumped once a second. Now each frame of the video is a new picture of the screen, evenly spaced, also on a display that stands beside one with another refresh rate, and while the mouse pointer moves over what is moving.

@@ -24,6 +24,6 @@
     "category": "Utility",
     "shortDescription": "Screenshots you can mark up",
     "macOS": { "minimumSystemVersion": "14.0" },
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": { "nsis": { "installMode": "currentUser", "installerHooks": "installer/open-with.nsh" } }
   }
 }

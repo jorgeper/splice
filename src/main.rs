@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod agent;
 mod editor;
+mod open;
 mod platform;
 mod project;
 mod recording;
@@ -376,7 +377,20 @@ fn on_menu(app: &AppHandle, id: &str) {
     }
 }
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First of the plugins: a second Splice hands its files to the one that
+    // runs, and ends before it makes a tray icon or claims a shortcut. macOS
+    // starts an app only once by itself.
+    #[cfg(windows)]
+    let builder = builder.plugin(
+        tauri_plugin_single_instance::Builder::new()
+            .callback(|app, args, folder| {
+                let args = args.into_iter().map(Into::into);
+                open::open(app, open::files(args, folder.as_ref()));
+            })
+            .build(),
+    );
+    builder
         .manage(agent::Shares::default())
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::Destroyed => {
@@ -491,18 +505,26 @@ fn main() {
                 .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
                 .build(app)?;
             if let Err(e) = settings::init(app.handle()) {
-                alert(
-                    app.handle(),
-                    format!(
-                        "{e} Capture from the Splice menu, or pick another shortcut in Settings."
-                    ),
+                let app = app.handle().clone();
+                let message = format!(
+                    "{e} Capture from the Splice menu, or pick another shortcut in Settings."
                 );
+                // In turn with what a file that Splice was started for says.
+                tauri::async_runtime::spawn_blocking(move || open::say(&app, message));
             }
             if !settings::current(app.handle()).welcomed
                 && let Err(e) = welcome::open(app.handle())
             {
                 alert(app.handle(), e);
             }
+            #[cfg(windows)]
+            open::open(
+                app.handle(),
+                open::files(
+                    std::env::args_os(),
+                    &std::env::current_dir().unwrap_or_default(),
+                ),
+            );
             Ok(())
         })
         .build(tauri::generate_context!())
