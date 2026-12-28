@@ -7,10 +7,11 @@ What changed for the people who use Splice, newest first.
 ### Added
 
 - Open an image that is already a file in the screenshot editor on Windows: right-click it in Explorer and choose **Open with**, then **Splice**, or choose **Open image…** in the Splice menu. It takes PNG, JPG, WebP, BMP and GIF, a GIF as its first frame. The file itself is never changed, and no copy lands in the screenshot folder. The installer adds Splice to Open with and leaves your default apps as they are.
+- Copy just part of a screenshot: choose **Select area to copy** in the editor, drag over the part, and copy. The picture itself is not cropped, and the file in the screenshot folder stays whole.
 
 ### Changed
 
-- **Copy image** leaves the screenshot editor open, so you can go on marking up and copy again. It closed the editor and went back to the app before it. With automatic saving on, each copy replaces the same file in the screenshot folder.
+- **Copy** in the screenshot editor leaves it open, so you can go on marking up and copy again. The new **Copy and close** (Command/Ctrl + Shift + C) does what Copy image did: it copies, closes the editor and goes back to the app before it. With automatic saving on, each copy of the whole picture replaces the same file in the screenshot folder.
 - Starting Splice on Windows while it already runs no longer starts a second one with a second tray icon.
 
 ### Fixed

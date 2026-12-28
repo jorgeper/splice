@@ -43,6 +43,7 @@ window.addEventListener("storage", event => {
 const future = [];
 const instructions = {
   select: "Click a mark to edit it. Option/Alt-click cycles overlapping marks.",
+  area: "Drag over the part to copy.",
   arrow: "Drag from the tail to the tip.", box: "Drag to outline a rectangle.",
   pen: "Drag to draw.", highlight: "Drag over the area to highlight.",
   text: "Click where the text should start.", step: "Click to place the next number.",
@@ -51,6 +52,9 @@ const instructions = {
 let tool = "arrow";
 let viewport;
 let draft;
+// The part of the image that copying takes, or null for all of it. It is no
+// mark: nothing in the image, its history or its saved file changes with it.
+let area = null;
 let pointer;
 let textPoint;
 let busy = false;
@@ -322,6 +326,7 @@ export function draw(mark, ctx = canvas.getContext("2d")) {
       ctx.font = 'bold '+(radius*1.25)+'px system-ui';
       ctx.fillText(String(mark.number),a.x,a.y,radius*1.7); break;
     }
+    case "area":
     case "crop": {
       // Sized in screen pixels, and dark under white: a white line one image
       // pixel wide is lost on a light capture, and thinner than a screen
@@ -403,7 +408,13 @@ function render() {
   }
   if (!base.naturalWidth) return;
   const crop = layers.findLast(mark => mark.type === "crop");
+  const shown = viewport;
   viewport = crop ? bounds(crop.a,crop.b) : {x:0,y:0,w:base.naturalWidth,h:base.naturalHeight};
+  // After a crop, or undoing one, the selected area may lie outside the image.
+  if (area && ["x","y","w","h"].some(key => viewport[key] !== shown[key])) {
+    area = null;
+    if (tool === "area") $("#status").textContent = hint();
+  }
   if (canvas.width !== viewport.w) canvas.width = viewport.w;
   if (canvas.height !== viewport.h) canvas.height = viewport.h;
   ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -413,8 +424,11 @@ function render() {
   if (draft) draw(draft);
   const selected = selectedMark();
   if (selected && !busy && !draft) drawSelection(dragEdit?.preview ?? widthPreview ?? selected);
+  const part = draft?.type === "area" ? draft : area;
+  if (part && part !== draft && !busy) draw(part);
   ctx.restore();
-  $("#dimensions").textContent = viewport.w+" × "+viewport.h+" px";
+  const size = ({w,h}) => w+" × "+h;
+  $("#dimensions").textContent = (part ? size(bounds(part.a,part.b))+" of " : "")+size(viewport)+" px";
   $("#undo").disabled = busy || !past.length;
   $("#redo").disabled = busy || !future.length;
 }
@@ -650,6 +664,9 @@ function transformMark({original,origin,handle},p) {
   if (original.points) moved.points=original.points.map(shift);
   return moved;
 }
+function hint() {
+  return tool === "area" && area ? "Copying takes only this area · Click or press Escape to clear it" : instructions[tool];
+}
 function hasStroke(type) { return ["arrow","box","pen"].includes(type); }
 function syncInspector() {
   const mark=selectedMark();
@@ -670,8 +687,8 @@ function syncInspector() {
   const fields = {
     guideNote: !!mark?.aiOnly,
     aiOnly: !!mark && !["crop","redact"].includes(type),
-    color: !mark?.aiOnly && !["crop","redact","select"].includes(type),
-    size: !["crop","redact","highlight","select"].includes(type),
+    color: !mark?.aiOnly && !["crop","redact","select","area"].includes(type),
+    size: !["crop","redact","highlight","select","area"].includes(type),
     shape: type === "arrow" && brush === "fineliner",
     brush: hasStroke(type),
     smooth: type === "pen",
@@ -691,7 +708,7 @@ function syncInspector() {
   $("#backward").disabled=drawable[0]?.id===mark?.id;
   $("#forward").disabled=drawable.at(-1)?.id===mark?.id;
   if (isVideo) video.inspect(canvas.classList.contains("drawing") ? mark : null, tool);
-  else $("#status").textContent=!mark ? instructions[tool] : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
+  else $("#status").textContent=!mark ? hint() : tool === "select" ? "Drag to move · Delete to remove" : "Press V to move · Delete to remove";
 }
 function setProperty(key,value) {
   if (busy || dragEdit || draft) return;
@@ -782,7 +799,9 @@ document.addEventListener("keydown",event=>{
     return;
   }
   if (event.key==="Escape" && $("#options").hidden && !isVideo) {
-    dragEdit=null; draft=null; selectedId=null; syncInspector(); render();
+    if (selectedMark()) selectedId=null;
+    else area=null;
+    syncInspector(); render();
   } else if (event.key==="Delete" || event.key==="Backspace") {
     if (isVideo && !selectedMark()) return;
     event.preventDefault(); removeSelected();
@@ -806,7 +825,7 @@ function activateTool(next) {
   for (const button of document.querySelectorAll("[data-tool]")) {
     button.setAttribute("aria-pressed", String(button.dataset.tool === next));
   }
-  if (!isVideo) $("#status").textContent = instructions[next];
+  if (!isVideo) $("#status").textContent = hint();
 }
 for (const button of document.querySelectorAll("[data-tool]")) {
   button.onclick = () => {
@@ -901,6 +920,12 @@ canvas.onpointerup = event => {
   const mark = draft;
   draft = null;
   const r = bounds(mark.a,mark.b);
+  if (mark.type === "area") {
+    // A click takes the selection away, also when the pointer slips a little.
+    area = r.w && r.h && Math.max(r.w,r.h) >= 4*pixelScale() ? mark : null;
+    syncInspector(); render();
+    return;
+  }
   if (mark.type === "pen" || (mark.type === "arrow" ? r.w || r.h : r.w && r.h)) add(mark);
   else render();
 };
@@ -938,23 +963,35 @@ $("#entry form").onsubmit = event => {
 };
 $("#cancelText").onclick = () => $("#entry").close();
 
+function cut({a,b}) {
+  const {x,y,w,h} = bounds(a,b);
+  const piece = document.createElement("canvas");
+  piece.width = w; piece.height = h;
+  piece.getContext("2d").drawImage(canvas,viewport.x-x,viewport.y-y);
+  return piece;
+}
+function allowExports(allowed) {
+  for (const id of ["#copy","#copyClose","#save"]) $(id).disabled = !allowed;
+}
 async function exportImage(action) {
   if (busy || draft || dragEdit || !viewport) return;
   busy = true;
   exportStatus = "pending";
-  $("#copy").disabled = $("#save").disabled = true;
+  allowExports(false);
   try {
     render();
-    const blob = await new Promise((resolve,reject) => canvas.toBlob(value => value ? resolve(value) : reject(Error("Could not encode PNG.")),"image/png"));
-    const result = await invoke("export_image",await blob.arrayBuffer(),{headers:{"x-splice-action":action}});
+    const part = action === "save" ? null : area;
+    const image = part ? cut(part) : canvas;
+    const blob = await new Promise((resolve,reject) => image.toBlob(value => value ? resolve(value) : reject(Error("Could not encode PNG.")),"image/png"));
+    const result = await invoke("export_image",await blob.arrayBuffer(),{headers:{"x-splice-action":action,"x-splice-part":String(!!part)}});
     exportStatus = result ? "saved" : "canceled";
-    $("#status").textContent = result || instructions[tool];
+    $("#status").textContent = result || hint();
   } catch (err) {
     exportStatus = "failed";
     $("#status").textContent = String(err);
   } finally {
     busy = false;
-    $("#copy").disabled = $("#save").disabled = false;
+    allowExports(true);
     render();
   }
 }
@@ -962,6 +999,7 @@ if (!isVideo) {
   $("#undo").onclick = () => changeHistory(false);
   $("#redo").onclick = () => changeHistory(true);
   $("#copy").onclick = () => exportImage("copy");
+  $("#copyClose").onclick = () => exportImage("copy-close");
   $("#save").onclick = () => exportImage("save");
 }
 document.addEventListener("keydown",event => {
@@ -970,7 +1008,7 @@ document.addEventListener("keydown",event => {
   switch (event.key.toLowerCase()) {
     case "z": event.preventDefault(); changeHistory(event.shiftKey); break;
     case "y": event.preventDefault(); changeHistory(true); break;
-    case "c": event.preventDefault(); exportImage("copy"); break;
+    case "c": event.preventDefault(); exportImage(event.shiftKey ? "copy-close" : "copy"); break;
     case "s": event.preventDefault(); exportImage("save"); break;
   }
 });
@@ -1014,8 +1052,7 @@ if (!isVideo) (async () => {
       }
     });
     syncInspector();
-    $("#copy").disabled = $("#save").disabled = false;
-    $("#status").textContent = instructions[tool];
+    allowExports(true);
   } catch (error) {
     $("#status").textContent = String(error);
   } finally {

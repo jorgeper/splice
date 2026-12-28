@@ -65,6 +65,7 @@ output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #caption { margin-top: var(--t-2); resize: vertical; }
 @media (max-width: 620px) {
   .toolbar-row, .tool-group { gap: 0; }
+  .toolbar-row .t-btn.icon { width: 32px; }
   .history, .exports { padding-inline-start: var(--t-1); }
 }
 @media (max-width: 700px) {

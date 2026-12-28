@@ -1,8 +1,9 @@
 const tools = [
-  ["select", "Select and move", "mouse-pointer-2"], ["arrow", "Arrow", "arrow-up-right"],
+  ["select", "Select and move", "mouse-pointer-2"], ["area", "Select area to copy", "square-dashed"], ["arrow", "Arrow", "arrow-up-right"],
   ["box", "Rectangle", "square"], ["pen", "Pen", "edit"], ["highlight", "Highlight", "highlighter"],
   ["text", "Text", "type"], ["step", "Number", "hash"], ["redact", "Redact", "eye-off"], ["crop", "Crop", "crop"]
-];
+  // A video is not copied, so it has no area to select.
+].filter(([tool]) => tool !== "area" || !document.getElementById("ink"));
 document.getElementById("markTools").innerHTML = tools.map(([tool, label, icon]) =>
   `<button type="button" class="t-btn icon quiet" data-tool="${tool}" aria-pressed="${tool === "arrow"}" aria-label="${label}" title="${label}${tool === "select" ? " (V)" : ""}"><svg class="tool-icon" aria-hidden="true"><use href="tofu/icons.svg#${icon}"></use></svg></button>`
 ).join("");

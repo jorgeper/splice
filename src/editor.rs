@@ -1,4 +1,4 @@
-use super::{error, open::name, settings};
+use super::{error, open::name, platform, settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -13,6 +13,8 @@ use tauri_plugin_dialog::DialogExt;
 
 struct Capture {
     png: Option<Vec<u8>>,
+    /// The app the capture was taken over, which Copy and close goes back to.
+    focus: Option<platform::Focus>,
     /// The file automatic saving wrote for this capture.
     saved: Option<PathBuf>,
     /// The image file this editor was opened on, which is not a capture: the
@@ -26,12 +28,13 @@ pub struct Editors {
     captures: Mutex<HashMap<String, Capture>>,
 }
 
-pub fn open(app: &AppHandle, png: Vec<u8>) -> Result<(), String> {
+pub fn open(app: &AppHandle, png: Vec<u8>, focus: Option<platform::Focus>) -> Result<(), String> {
     let saved = settings::keep(app, &png, None);
     show(
         app,
         Capture {
             png: Some(png),
+            focus,
             saved,
             original: None,
         },
@@ -44,6 +47,7 @@ pub fn open_file(app: &AppHandle, png: Vec<u8>, file: PathBuf) -> Result<(), Str
         app,
         Capture {
             png: Some(png),
+            focus: None,
             saved: None,
             original: Some(file),
         },
@@ -105,31 +109,34 @@ pub fn editor_image(window: WebviewWindow) -> Result<Response, String> {
 
 #[tauri::command]
 pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result<String, String> {
-    let (saved, original) = window
+    let (focus, saved, original) = window
         .state::<Editors>()
         .captures
         .lock()
         .map_err(error)?
         .get(window.label())
-        .map(|entry| (entry.saved.clone(), entry.original.clone()))
+        .map(|entry| (entry.focus, entry.saved.clone(), entry.original.clone()))
         .ok_or("Editor closed")?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected PNG data".into());
     };
-    let action = request
-        .headers()
-        .get("x-splice-action")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
+    let header = |name| {
+        let value = request.headers().get(name);
+        value.and_then(|v| v.to_str().ok()).unwrap_or("")
+    };
+    let action = header("x-splice-action");
+    // The PNG is only the area that is selected in the picture.
+    let part = header("x-splice-part") == "true";
     match action {
-        "copy" => {
+        "copy" | "copy-close" => {
             let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
                 .map_err(error)?
                 .into_rgba8();
             super::copy_image(image)?;
             super::remember(window.app_handle(), bytes.to_vec());
-            // The folder gets the annotated image in place of the raw capture.
-            if original.is_none() {
+            // The folder gets the annotated image in place of the raw capture,
+            // and never a part of it in place of the whole.
+            if original.is_none() && !part {
                 // The editor stays open, so the next copy replaces this file.
                 let kept = settings::keep(window.app_handle(), bytes, saved);
                 if let Some(entry) = window
@@ -142,7 +149,18 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
                     entry.saved = kept.or(entry.saved.take());
                 }
             }
-            Ok("Copied".into())
+            if action == "copy-close" {
+                window.close().map_err(error)?;
+                if let Some(target) = focus {
+                    platform::restore(target);
+                }
+            }
+            Ok(if part {
+                "Copied the selected area"
+            } else {
+                "Copied"
+            }
+            .into())
         }
         "save" => {
             let (folder, name) = match &original {
