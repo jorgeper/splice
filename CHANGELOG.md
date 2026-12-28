@@ -21,6 +21,7 @@ What changed for the people who use Splice, newest first.
 - Alt+F4 while choosing an area cancels the selection, as Escape does. It made Splice quit, or left it in the tray unable to capture or record until it was restarted.
 - F5, Ctrl+R and the right-click menu no longer reload a Splice window on Windows. In the screenshot editor a reload threw away the capture and every mark on it.
 - Closing Settings or the walkthrough while a shortcut button waits for keys no longer leaves all three shortcuts off until Splice is restarted. On a Mac, clicking elsewhere ends the wait.
+- In the screenshot editor Delete, Backspace and V work after the Width slider, the colour, a checkbox or a menu of the palette was used, and Escape cancels a stroke. They did nothing until a toolbar button was clicked.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

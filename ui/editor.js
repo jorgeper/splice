@@ -2,6 +2,9 @@ import { connectAgent } from "./agent.js";
 import { pose } from "./motion.js";
 const { invoke } = window.__TAURI__.core;
 const $ = selector => document.querySelector(selector);
+// Whether keys pressed on this element are text for it. A slider, a checkbox,
+// a colour and a button are not: they only keep the focus after a click.
+const typing = target => target.matches('textarea, input[type=text], input[type=number], input:not([type])');
 const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 const isVideo = canvas.id === "ink";
@@ -759,7 +762,9 @@ $("#editText").onclick=()=>{
 };
 document.addEventListener("keydown",event=>{
   if (isVideo && (!canvas.classList.contains("drawing") || event.target.closest("#clipMenu"))) return;
-  if (busy || $("#entry").open || event.target.matches("input,textarea,select") || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (busy || $("#entry").open || typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+  // In a menu a letter chooses an entry.
+  if (event.target.matches("select") && event.key.length === 1) return;
   if (event.key==="Escape" && (draft || dragEdit)) {
     cancelGesture();
     event.stopImmediatePropagation();
