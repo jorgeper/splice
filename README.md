@@ -63,7 +63,7 @@ cargo run --locked
 
 ### Mark up an image file
 
-On Windows, right-click a PNG, JPG, WebP, BMP or GIF file and choose **Open with**, then **Splice**. It opens in the screenshot editor, in the Splice that is running, or Splice starts. A GIF opens as its first frame. Splice never changes the file: **Save PNG** starts in its folder with a free name, and refuses to write over it. An opened file is not a capture, so no copy goes to the screenshot folder, also when automatic saving is on.
+On Windows, right-click a PNG, JPG, WebP, BMP or GIF file and choose **Open with**, then **Splice**, or choose **Open image…** in the Splice menu and pick one or more. It opens in the screenshot editor, in the Splice that is running, or Splice starts. A GIF opens as its first frame. Splice never changes the file: **Save PNG** starts in its folder with a free name, and refuses to write over it. An opened file is not a capture, so no copy goes to the screenshot folder, also when automatic saving is on.
 
 The installer offers Splice for these types and takes none over. To open one of them in Splice by double-clicking, choose Splice as its default in Windows. A copy started with `cargo run` is not in the Open with menu. Give it the file instead: `cargo run --locked -- picture.png`.
 

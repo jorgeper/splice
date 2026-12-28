@@ -346,6 +346,7 @@ fn on_menu(app: &AppHandle, id: &str) {
                 alert(app, error(e));
             }
         }
+        "open-image" => open::pick(app),
         "open-project" => project::pick(app),
         "copy-last" => {
             let app = app.clone();
@@ -482,7 +483,10 @@ fn main() {
                 .item(&capture)
                 .text("screen", "Capture entire screen")
                 .item(&record)
-                .text("movie", "Record video project…")
+                .text("movie", "Record video project…");
+            #[cfg(windows)]
+            let menu = menu.text("open-image", "Open image…");
+            let menu = menu
                 .text("open-project", "Open video project…")
                 .separator()
                 .item(&copy_last)

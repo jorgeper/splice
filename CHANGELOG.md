@@ -6,7 +6,7 @@ What changed for the people who use Splice, newest first.
 
 ### Added
 
-- Open an image that is already a file in the screenshot editor on Windows: right-click it in Explorer and choose **Open with**, then **Splice**. It takes PNG, JPG, WebP, BMP and GIF, a GIF as its first frame. The file itself is never changed, and no copy lands in the screenshot folder. The installer adds Splice to Open with and leaves your default apps as they are.
+- Open an image that is already a file in the screenshot editor on Windows: right-click it in Explorer and choose **Open with**, then **Splice**, or choose **Open image…** in the Splice menu. It takes PNG, JPG, WebP, BMP and GIF, a GIF as its first frame. The file itself is never changed, and no copy lands in the screenshot folder. The installer adds Splice to Open with and leaves your default apps as they are.
 
 ### Changed
 

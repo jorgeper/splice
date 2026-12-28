@@ -18,6 +18,8 @@ use std::sync::Mutex;
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 
+/// The extensions of the types Splice opens.
+const TYPES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 /// A canvas in the web view holds no longer side.
 const MAX_SIDE: u32 = 65_535;
 /// Half a gigabyte once every pixel is four bytes.
@@ -32,6 +34,22 @@ pub fn files(args: impl IntoIterator<Item = OsString>, folder: &Path) -> Vec<Pat
         .filter(|arg| !arg.is_empty())
         .map(|arg| folder.join(arg))
         .collect()
+}
+
+/// Asks for images to open. Windows starts in the folder used last.
+pub fn pick(app: &AppHandle) {
+    let handle = app.clone();
+    app.dialog()
+        .file()
+        .set_title("Open image")
+        .add_filter("Images", &TYPES)
+        .pick_files(move |chosen| {
+            let files = chosen.unwrap_or_default().into_iter();
+            open(
+                &handle,
+                files.filter_map(|file| file.into_path().ok()).collect(),
+            );
+        });
 }
 
 /// Opens each file in an editor of its own, and says which could not be
@@ -143,7 +161,7 @@ mod tests {
     #[test]
     fn every_type_opens_and_the_file_stays_as_it_was() {
         let folder = tempfile::tempdir().unwrap();
-        for extension in ["png", "jpg", "jpeg", "webp", "bmp", "gif"] {
+        for extension in TYPES {
             let file = folder.path().join(format!("halves.{extension}"));
             halves().save(&file).unwrap();
             let before = std::fs::read(&file).unwrap();
@@ -264,8 +282,10 @@ mod tests {
             .filter_map(|line| line.trim().strip_prefix("!insertmacro ${ACTION} \""))
             .filter_map(|rest| rest.split('"').next())
             .collect();
+        let mut types = TYPES;
         offered.sort_unstable();
-        assert_eq!(offered, ["bmp", "gif", "jpeg", "jpg", "png", "webp"]);
+        types.sort_unstable();
+        assert_eq!(offered, types);
         let config: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let bundle = &config["bundle"];
