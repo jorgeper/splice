@@ -1,4 +1,4 @@
-use super::{error, open::name, platform, settings};
+use super::{error, open::name, settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -13,7 +13,6 @@ use tauri_plugin_dialog::DialogExt;
 
 struct Capture {
     png: Option<Vec<u8>>,
-    focus: Option<platform::Focus>,
     /// The file automatic saving wrote for this capture.
     saved: Option<PathBuf>,
     /// The image file this editor was opened on, which is not a capture: the
@@ -27,13 +26,12 @@ pub struct Editors {
     captures: Mutex<HashMap<String, Capture>>,
 }
 
-pub fn open(app: &AppHandle, png: Vec<u8>, focus: Option<platform::Focus>) -> Result<(), String> {
+pub fn open(app: &AppHandle, png: Vec<u8>) -> Result<(), String> {
     let saved = settings::keep(app, &png, None);
     show(
         app,
         Capture {
             png: Some(png),
-            focus,
             saved,
             original: None,
         },
@@ -46,7 +44,6 @@ pub fn open_file(app: &AppHandle, png: Vec<u8>, file: PathBuf) -> Result<(), Str
         app,
         Capture {
             png: Some(png),
-            focus: None,
             saved: None,
             original: Some(file),
         },
@@ -108,13 +105,13 @@ pub fn editor_image(window: WebviewWindow) -> Result<Response, String> {
 
 #[tauri::command]
 pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result<String, String> {
-    let (focus, saved, original) = window
+    let (saved, original) = window
         .state::<Editors>()
         .captures
         .lock()
         .map_err(error)?
         .get(window.label())
-        .map(|entry| (entry.focus, entry.saved.clone(), entry.original.clone()))
+        .map(|entry| (entry.saved.clone(), entry.original.clone()))
         .ok_or("Editor closed")?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected PNG data".into());
@@ -133,11 +130,17 @@ pub async fn export_image(window: WebviewWindow, request: Request<'_>) -> Result
             super::remember(window.app_handle(), bytes.to_vec());
             // The folder gets the annotated image in place of the raw capture.
             if original.is_none() {
-                settings::keep(window.app_handle(), bytes, saved);
-            }
-            window.close().map_err(error)?;
-            if let Some(target) = focus {
-                platform::restore(target);
+                // The editor stays open, so the next copy replaces this file.
+                let kept = settings::keep(window.app_handle(), bytes, saved);
+                if let Some(entry) = window
+                    .state::<Editors>()
+                    .captures
+                    .lock()
+                    .map_err(error)?
+                    .get_mut(window.label())
+                {
+                    entry.saved = kept.or(entry.saved.take());
+                }
             }
             Ok("Copied".into())
         }

@@ -140,7 +140,7 @@ fn deliver(
     CAPTURES.fetch_add(1, Ordering::Relaxed);
     remember(app, bytes.clone());
     match settings::current(app).after_capture {
-        settings::AfterCapture::Edit => editor::open(app, bytes, focus),
+        settings::AfterCapture::Edit => editor::open(app, bytes),
         settings::AfterCapture::Copy => {
             settings::keep(app, &bytes, None);
             copy_image(image)?;

@@ -10,6 +10,7 @@ What changed for the people who use Splice, newest first.
 
 ### Changed
 
+- **Copy image** leaves the screenshot editor open, so you can go on marking up and copy again. It closed the editor and went back to the app before it. With automatic saving on, each copy replaces the same file in the screenshot folder.
 - Starting Splice on Windows while it already runs no longer starts a second one with a second tray icon.
 
 ### Fixed
