@@ -2,7 +2,7 @@ import { activeTracks, mediaOperation, recordings } from "./media.js";
 import { trackGuide } from "./tracking.js";
 import { connectAgent } from "./agent.js";
 import { checkRange, editVideo, inFrame } from "./agent-edit.js";
-import { length, locate, remove, cameraBox, dragCamera, fullCrop, dragTiming } from "./timeline.js";
+import { length, locate, remove, cameraBox, dragCamera, fullCrop, dragTiming, frameTime } from "./timeline.js";
 import { loadStrip, paintStrips, clipMenu } from "./tracks.js";
 import { timelineView } from "./timeline-view.js";
 import { curves, keyAt, retime } from "./motion.js";
@@ -201,7 +201,7 @@ function update() {
 function seek(at) {
   frame = Math.min(Math.max(0, at), duration());
   active = locate(edit.clips, frame);
-  const seconds = active.source / project.fps;
+  const seconds = frameTime(active.source, project.fps);
   for (const media of tracks) media.currentTime = seconds;
   audio.muted = active.clip.muted;
   $("muteSystem").checked = system.muted = active.clip.systemMuted;
@@ -836,7 +836,7 @@ function syncSources() {
       };
       pendingSources.set(media,finish);
       media.onloadedmetadata = ()=>{
-        if (active) media.currentTime = active.source/project.fps;
+        if (active) media.currentTime = frameTime(active.source, project.fps);
         finish();
       };
       media.onerror = ()=>{

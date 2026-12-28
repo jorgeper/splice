@@ -27,6 +27,7 @@ What changed for the people who use Splice, newest first.
 - With the Share dialog of an editor open, Delete, Ctrl+Z and Ctrl+S no longer act on the picture behind it.
 - The crop rectangle shows while you drag it, on a light or large screenshot too. It was a thin white line.
 - Resizing a pen stroke with an arrowhead near the edge of a video can no longer push it out of the frame. The project then said "Changes not saved", and no later edit was saved either.
+- The preview of a video project shows the frame the playhead is on. At 30 and 60 fps it showed the frame before for every third position, so a Split or a cut landed one frame from the picture you chose.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

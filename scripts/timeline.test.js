@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { length, locate, remove, slice, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming } from "../ui/timeline.js";
+import { length, locate, remove, slice, cutAnnotations, cameraBox, dragCamera, fullCrop, dragTiming, frameTime } from "../ui/timeline.js";
 
 const clips = [
   { start: 10, end: 40, muted: true },
@@ -60,4 +60,25 @@ test("dragging a timed mark preserves duration; dragging its edges leaves at lea
   expect(dragTiming(mark, undefined, -100, 50)).toEqual({ start: 0, end: 20, value: "Label" });
   expect(dragTiming(mark, "start", 50, 50)).toEqual({ ...mark, start: 29 });
   expect(dragTiming(mark, "end", -50, 50)).toEqual({ ...mark, end: 11 });
+});
+
+test("a seek to a frame shows that frame, not the one before",()=>{
+  // As the web view does it: the time cut to whole millionths of a second,
+  // then the last frame that starts at or before it. Frames start at times
+  // rounded to a millionth.
+  const shown = (seconds,fps)=>{
+    const at = Math.trunc(seconds*1e6);
+    let n = Math.floor(at*fps/1e6);
+    while (Math.round((n+1)*1e6/fps) <= at) n++;
+    while (Math.round(n*1e6/fps) > at) n--;
+    return n;
+  };
+  // The start of the frame is not enough: frame 2 at 30 fps starts at 66667.
+  expect(shown(2/30,30)).toBe(1);
+  expect(shown(1/60,60)).toBe(0);
+  for (const fps of [20,30,60]) {
+    for (let n = 0; n < 300000; n++) {
+      if (shown(frameTime(n,fps),fps) !== n) throw Error(`frame ${n} at ${fps} fps`);
+    }
+  }
 });

@@ -1,5 +1,14 @@
 export const length = clips => clips.reduce((sum, clip) => sum + clip.end - clip.start, 0);
 
+// The time to seek a video to for it to show frame `n`: the middle of the
+// frame. The web view cuts a time down to whole millionths of a second and
+// shows the last frame that starts at or before it. The start of a frame, n
+// / fps, then falls just short for a third of all frames at 30 and 60 fps:
+// the picture was the frame before the playhead.
+export function frameTime(n, fps) {
+  return (n + .5) / fps;
+}
+
 // A cut changes the timeline, never the frame numbers in the source files.
 export function locate(clips, frame) {
   let offset = 0;
