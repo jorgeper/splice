@@ -62,8 +62,10 @@ pub(crate) struct Stats {
     pub(crate) write: Timing,
     /// Frames written to the encoder, new or repeated.
     pub(crate) written: Count,
-    /// Turns that finished after the next frame was already due.
-    pub(crate) overrun: Count,
+    /// Frames written a second time because no new picture came for them.
+    pub(crate) repeated: Count,
+    /// Pictures left out because the frame for their time was written already.
+    pub(crate) surplus: Count,
     /// Frames the encoder repeated or dropped to keep the frame rate.
     pub(crate) encoder_repeated: AtomicU64,
     pub(crate) encoder_dropped: AtomicU64,
@@ -78,7 +80,8 @@ pub(crate) static STATS: Stats = Stats {
     prepare: Timing::new(),
     write: Timing::new(),
     written: Count(AtomicU64::new(0)),
-    overrun: Count(AtomicU64::new(0)),
+    repeated: Count(AtomicU64::new(0)),
+    surplus: Count(AtomicU64::new(0)),
     encoder_repeated: AtomicU64::new(0),
     encoder_dropped: AtomicU64::new(0),
 };
@@ -106,7 +109,8 @@ impl Stats {
             "prepare": self.prepare.take(),
             "write": self.write.take(),
             "written": self.written.take(),
-            "overrun": self.overrun.take(),
+            "repeated": self.repeated.take(),
+            "surplus": self.surplus.take(),
             "encoder_repeated": self.encoder_repeated.swap(0, Relaxed),
             "encoder_dropped": self.encoder_dropped.swap(0, Relaxed),
         })

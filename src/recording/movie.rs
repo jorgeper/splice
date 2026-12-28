@@ -1,4 +1,4 @@
-use super::{Captured, Pointer, Source, Take, cut, draw_pointer, stats::STATS};
+use super::{Captured, Pointer, Source, Take, cut, stats::STATS};
 use crate::{
     error,
     project::{self, AUDIO, CAMERA, Project, SCREEN, ffmpeg, unavailable},
@@ -193,12 +193,16 @@ impl Capture {
         frames: Receiver<Captured>,
         stop: &AtomicBool,
         source: Source,
+        started: Instant,
     ) -> Result<Take, String> {
-        let mut area = first;
-        let mut initial = area.clone();
-        draw_pointer(&mut initial, source, pointer.as_ref());
+        // On Windows the frames come as the display has them, blue first.
+        let bgra = cfg!(windows);
+        let mut brush = Brush::new(bgra);
+        let mut image = first;
+        brush.paint(&mut image, source, pointer.as_ref());
         self.record(
-            initial,
+            image,
+            if bgra { "bgra" } else { "rgba" },
             stop,
             || {
                 let (x, y) = crate::platform::pointer().ok()?;
@@ -207,26 +211,33 @@ impl Capture {
                     ((y - source.origin.1) as f64 * self.scale.1) as i32 - source.region.y as i32,
                 ))
             },
-            || {
-                let captured = match frames
-                    .recv_timeout(Duration::from_secs_f64(1. / f64::from(self.options.fps)))
-                {
-                    Ok(c) => c,
-                    Err(RecvTimeoutError::Timeout) => return Ok(None),
-                    Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
-                        return Ok(None);
-                    }
-                    Err(_) => return Err("The display stopped sending frames.".into()),
-                };
+            |until| {
+                let captured =
+                    match frames.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                        Ok(c) => c,
+                        Err(RecvTimeoutError::Timeout) => return Ok(None),
+                        Err(RecvTimeoutError::Disconnected) if stop.load(Ordering::Acquire) => {
+                            return Ok(None);
+                        }
+                        Err(_) => return Err("The display stopped sending frames.".into()),
+                    };
+                Ok(Some((started + captured.at, captured)))
+            },
+            // The picture is changed where it is: a copy of a large display
+            // for every frame costs more than the frame's whole budget allows.
+            |captured, image| {
                 let preparing = Instant::now();
-                if let Some(frame) = captured.frame {
-                    STATS.received.add();
-                    area = cut(frame, source)?;
+                match captured.frame {
+                    Some(frame) => {
+                        STATS.received.add();
+                        brush.forget();
+                        super::recycle(std::mem::replace(image, cut(frame, source)?));
+                    }
+                    None => brush.lift(image),
                 }
-                let mut image = area.clone();
-                draw_pointer(&mut image, source, captured.pointer.as_ref());
+                brush.paint(image, source, captured.pointer.as_ref());
                 STATS.prepare.since(preparing);
-                Ok(Some(image))
+                Ok(())
             },
         )
     }
@@ -248,8 +259,12 @@ impl Capture {
             first.width() as f64 / window.width().map_err(error)?.max(1) as f64,
             first.height() as f64 / window.height().map_err(error)?.max(1) as f64,
         );
+        let interval = Duration::from_secs_f64(1. / f64::from(self.options.fps));
+        let mut due = Instant::now() + interval;
+        let size = first.dimensions();
         self.record(
             first,
+            "rgba",
             stop,
             || {
                 let (x, y) = crate::platform::pointer().ok()?;
@@ -258,21 +273,40 @@ impl Capture {
                     ((y - window.y().ok()?) as f64 * scale.1) as i32,
                 ))
             },
-            || {
+            |_| {
                 if window.is_minimized().map_err(error)? {
                     return Err("The recorded window was minimized.".into());
                 }
-                window.capture_image().map(Some).map_err(error)
+                // One picture for each frame, and no faster.
+                let now = Instant::now();
+                thread::sleep(due.saturating_duration_since(now));
+                due = (due + interval).max(now);
+                let at = Instant::now();
+                let image = window.capture_image().map_err(error)?;
+                Ok(Some((at, image)))
+            },
+            |frame, image| {
+                if frame.dimensions() != size {
+                    return Err("Recording ended because the window changed size.".to_string());
+                }
+                *image = frame;
+                Ok(())
             },
         )
     }
 
-    fn record(
+    fn record<Change>(
         &self,
         mut image: RgbaImage,
+        // The order of a pixel's bytes in `image`, as FFmpeg names it.
+        format: &str,
         stop: &AtomicBool,
         pointer: impl Fn() -> Option<(i32, i32)>,
-        mut next: impl FnMut() -> Result<Option<RgbaImage>, String>,
+        // What changes the picture next and when the screen showed that, or
+        // nothing by `until`.
+        mut next: impl FnMut(Instant) -> Result<Option<(Instant, Change)>, String>,
+        // Makes that change to the picture.
+        mut apply: impl FnMut(Change, &mut RgbaImage) -> Result<(), String>,
     ) -> Result<Take, String> {
         let (width, height) = image.dimensions();
         let size = (width.next_multiple_of(2), height.next_multiple_of(2));
@@ -317,12 +351,23 @@ impl Capture {
                 self.mic.clone(),
             )?);
         }
-        let mut screen = Encoder::screen(width, height, fps, epoch, &self.folder)?;
+        let mut screen = Encoder::screen(width, height, format, fps, &self.folder)?;
         let interval = Duration::from_secs_f64(1. / f64::from(fps));
         let mut cursor = Vec::new();
         let mut next_sample = 0;
         let recording = (|| {
-            let mut deadline = Instant::now();
+            // The file plays frame n at n / fps, so the frames written are the
+            // recording's clock: exactly one for each period that passed.
+            let mut written = 0u32;
+            let mut write = |image: &RgbaImage, written: &mut u32| {
+                let writing = Instant::now();
+                screen.write(image.as_raw())?;
+                STATS.write.since(writing);
+                STATS.written.add();
+                *written += 1;
+                Ok::<_, String>(())
+            };
+            write(&image, &mut written)?;
             loop {
                 // Sample in source time. Keep only positions inside the capture.
                 if self.options.tracking {
@@ -341,31 +386,50 @@ impl Capture {
                         }
                     }
                 }
-                let writing = Instant::now();
-                screen.write(image.as_raw())?;
-                STATS.write.since(writing);
-                STATS.written.add();
                 for device in &mut devices {
                     device.check()?;
                 }
                 if stop.load(Ordering::Acquire) {
                     break;
                 }
-                if let Some(frame) = next()? {
-                    if frame.dimensions() != (width, height) {
-                        return Err("Recording ended because the window changed size.".to_string());
+                // A screen that does not change sends nothing. Wait a period
+                // longer than the frame is due, for one that is on its way.
+                let until = start + interval.mul_f64(f64::from(written) + 2.);
+                match next(until)? {
+                    Some((shown, change)) => {
+                        let position =
+                            shown.saturating_duration_since(start).as_secs_f64() * f64::from(fps);
+                        match place(position, written) {
+                            Some(repeats) => {
+                                for _ in 0..repeats {
+                                    STATS.repeated.add();
+                                    write(&image, &mut written)?;
+                                }
+                                apply(change, &mut image)?;
+                                write(&image, &mut written)?;
+                            }
+                            // Shown, should a repeat be needed, but not written.
+                            None => {
+                                STATS.surplus.add();
+                                apply(change, &mut image)?;
+                            }
+                        }
                     }
-                    image = frame;
+                    None => {
+                        let now = Instant::now();
+                        if now < until {
+                            thread::sleep(until - now);
+                        } else {
+                            STATS.repeated.add();
+                            write(&image, &mut written)?;
+                        }
+                    }
                 }
-                // Capture and encoding share one budget. Skip missed deadlines
-                // instead of accumulating drift or sending a burst of stale frames.
-                deadline += interval;
-                let now = Instant::now();
-                if now > deadline + interval {
-                    STATS.overrun.add();
-                    deadline = now;
-                }
-                thread::sleep(deadline.saturating_duration_since(now));
+            }
+            // The recording lasts as long as it ran.
+            let total = (start.elapsed().as_secs_f64() * f64::from(fps)).round() as u32;
+            while written < total {
+                write(&image, &mut written)?;
             }
             Ok(())
         })();
@@ -418,6 +482,75 @@ impl Capture {
     }
 }
 
+/// Draws the pointer on a frame and takes it off again, so that a pointer
+/// moving over a still screen needs no second copy of the screen.
+struct Brush {
+    bgra: bool,
+    /// The pointer's picture in the frame's byte order, and which one it is.
+    shape: Option<(usize, RgbaImage)>,
+    /// What the pointer covers on the frame, and where.
+    under: Option<(i64, i64, RgbaImage)>,
+}
+
+impl Brush {
+    fn new(bgra: bool) -> Self {
+        Self {
+            bgra,
+            shape: None,
+            under: None,
+        }
+    }
+
+    /// The frame was replaced: there is nothing to take off it.
+    fn forget(&mut self) {
+        self.under = None;
+    }
+
+    fn lift(&mut self, image: &mut RgbaImage) {
+        if let Some((x, y, under)) = self.under.take() {
+            image::imageops::replace(image, &under, x, y);
+        }
+    }
+
+    fn paint(&mut self, image: &mut RgbaImage, source: Source, pointer: Option<&Pointer>) {
+        let Some(pointer) = pointer else {
+            return;
+        };
+        let key = Arc::as_ptr(&pointer.image) as usize;
+        if self.shape.as_ref().is_none_or(|(shape, _)| *shape != key) {
+            let mut shape = RgbaImage::clone(&pointer.image);
+            if self.bgra {
+                for pixel in shape.pixels_mut() {
+                    pixel.0.swap(0, 2);
+                }
+            }
+            self.shape = Some((key, shape));
+        }
+        let Some((_, shape)) = &self.shape else {
+            return;
+        };
+        let x = i64::from(pointer.x) - i64::from(source.origin.0) - i64::from(source.region.x);
+        let y = i64::from(pointer.y) - i64::from(source.origin.1) - i64::from(source.region.y);
+        // Keep the part of the frame the pointer is about to cover.
+        let (left, top) = (x.max(0), y.max(0));
+        let right = (x + i64::from(shape.width())).min(i64::from(image.width()));
+        let bottom = (y + i64::from(shape.height())).min(i64::from(image.height()));
+        if left >= right || top >= bottom {
+            return;
+        }
+        let under = image::imageops::crop_imm(
+            image,
+            left as u32,
+            top as u32,
+            (right - left) as u32,
+            (bottom - top) as u32,
+        )
+        .to_image();
+        self.under = Some((left, top, under));
+        image::imageops::overlay(image, shape, x, y);
+    }
+}
+
 struct Encoder {
     child: Child,
     log: File,
@@ -439,8 +572,8 @@ impl Encoder {
     fn screen(
         width: u32,
         height: u32,
+        format: &str,
         fps: u32,
-        epoch: f64,
         folder: &Path,
     ) -> Result<Self, String> {
         let mut cmd = encoder();
@@ -451,17 +584,18 @@ impl Encoder {
             "-f",
             "rawvideo",
             "-pixel_format",
-            "rgba",
+            format,
             "-video_size",
             &format!("{width}x{height}"),
             "-framerate",
             &fps.to_string(),
-            "-use_wallclock_as_timestamps",
-            "1",
             "-i",
             "pipe:0",
         ]);
-        video(&mut cmd, fps, epoch, "pad=ceil(iw/2)*2:ceil(ih/2)*2");
+        // Frame n plays at n / fps: the recorder writes one frame for each
+        // period, so nothing here measures time or changes the frame rate.
+        cmd.args(["-an", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]);
+        codec(&mut cmd, fps);
         Self::start(cmd.arg(folder.join(SCREEN)), SCREEN)
     }
 
@@ -687,11 +821,33 @@ fn encoder() -> Command {
     command
 }
 
+/// Where a picture goes that the screen showed `position` frames into the
+/// recording, when `written` frames are in the file: after so many repeats of
+/// the picture before it, or nowhere, when it is one too many.
+///
+/// Pictures go in one after the other for as long as they are within three
+/// quarters of a frame of their time. A screen whose clock runs a little off
+/// the recording's then costs one repeated or left-out frame now and then,
+/// never a run of them each time a picture comes close to a frame's edge.
+fn place(position: f64, written: u32) -> Option<u32> {
+    let early_or_late = position - 0.5 - f64::from(written);
+    if early_or_late < -0.75 {
+        return None;
+    }
+    Some((early_or_late + 0.25).floor().max(0.) as u32)
+}
+
 fn video(cmd: &mut Command, fps: u32, epoch: f64, filter: &str) {
     cmd.args([
         "-an",
         "-vf",
         &format!("setpts=PTS-{epoch:.6}/TB,fps={fps}:start_time=0,{filter}"),
+    ]);
+    codec(cmd, fps);
+}
+
+fn codec(cmd: &mut Command, fps: u32) {
+    cmd.args([
         "-c:v",
         "libx264",
         "-preset",
@@ -730,6 +886,95 @@ mod tests {
             ("@device_pnp_video".into(), "Camera:1".into())
         );
         assert_eq!(inputs.audio[1].0, "Other microphone");
+    }
+
+    /// Writes pictures shown at `shown` (in frames) and counts the repeats
+    /// and the pictures left out.
+    fn placed(shown: impl Iterator<Item = f64>) -> (u32, u32, u32) {
+        let (mut written, mut repeats, mut left_out) = (1, 0, 0);
+        for position in shown {
+            match place(position, written) {
+                Some(n) => {
+                    repeats += n;
+                    written += n + 1;
+                }
+                None => left_out += 1,
+            }
+        }
+        (written, repeats, left_out)
+    }
+
+    #[test]
+    fn pictures_that_come_unevenly_each_get_a_frame_of_their_own() {
+        // One picture a frame, each up to 0.4 of a frame early or late, as a
+        // 175 Hz display gives a 60 fps recording.
+        let wobble = [0., 0.35, -0.3, 0.4, -0.4, 0.1];
+        let shown = (1..600).map(|i| f64::from(i) + 0.5 + wobble[i as usize % 6]);
+        assert_eq!(placed(shown), (600, 0, 0));
+    }
+
+    #[test]
+    fn a_screen_slower_or_faster_than_the_recording_keeps_its_time() {
+        // 58.3 pictures a second into 60 frames: one repeat for each frame
+        // the screen falls behind, and the file as long as the time that passed.
+        let shown = (1..583).map(|i| f64::from(i) * 60. / 58.3 + 0.5);
+        let (written, repeats, left_out) = placed(shown);
+        assert!(written.abs_diff(600) <= 1, "{written} frames");
+        assert!((16..=18).contains(&repeats), "{repeats} repeats");
+        assert_eq!(left_out, 0);
+        // 61 pictures a second: one left out a second, and none repeated.
+        let shown = (1..610).map(|i| f64::from(i) * 60. / 61. + 0.5);
+        let (written, repeats, left_out) = placed(shown);
+        assert!(written.abs_diff(600) <= 1, "{written} frames");
+        assert_eq!(repeats, 0);
+        assert!((9..=11).contains(&left_out), "{left_out} left out");
+    }
+
+    #[test]
+    fn a_picture_after_a_still_screen_lands_at_its_time() {
+        // Ten frames in the file, and the next picture shown at frame 100.
+        assert_eq!(place(100.5, 10), Some(90));
+    }
+
+    #[test]
+    fn the_pointer_is_drawn_and_taken_off_without_a_copy_of_the_frame() {
+        let source = Source {
+            region: crate::recording::Region {
+                x: 0,
+                y: 0,
+                width: 6,
+                height: 4,
+            },
+            dimensions: (6, 4),
+            origin: (0, 0),
+        };
+        let clean = RgbaImage::from_fn(6, 4, |x, y| image::Rgba([x as u8, y as u8, 9, 255]));
+        let red = Arc::new(RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255])));
+        let at = |x, y| Pointer {
+            image: red.clone(),
+            x,
+            y,
+        };
+        for bgra in [false, true] {
+            let drawn = if bgra {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            };
+            let mut brush = Brush::new(bgra);
+            let mut image = clean.clone();
+            brush.paint(&mut image, source, Some(&at(1, 1)));
+            assert_eq!(image.get_pixel(2, 2).0, drawn);
+            // It moves, partly off the frame: the first place is as it was.
+            brush.lift(&mut image);
+            brush.paint(&mut image, source, Some(&at(5, -1)));
+            assert_eq!(image.get_pixel(5, 0).0, drawn);
+            assert_eq!(image.get_pixel(2, 2), clean.get_pixel(2, 2));
+            // It leaves: the whole frame is as it was.
+            brush.lift(&mut image);
+            brush.paint(&mut image, source, None);
+            assert_eq!(image, clean);
+        }
     }
 
     // Play a moving test pattern at (100,100) on the primary screen.
@@ -968,15 +1213,17 @@ mod tests {
         capture
             .record(
                 RgbaImage::new(160, 90),
+                "rgba",
                 &stop,
                 || None,
-                || {
+                |_| {
                     stop.store(
                         start.elapsed() >= Duration::from_millis(800),
                         Ordering::Release,
                     );
-                    Ok(None)
+                    Ok(None::<(Instant, ())>)
                 },
+                |_, _| Ok(()),
             )
             .unwrap();
         drop(tone);
@@ -1021,17 +1268,21 @@ mod tests {
         capture
             .record(
                 RgbaImage::new(160, 90),
+                "rgba",
                 &stop,
                 || None,
-                || {
+                |_| {
                     thread::sleep(Duration::from_millis(16));
                     count += 1;
                     stop.store(start.elapsed() >= Duration::from_secs(1), Ordering::Release);
-                    Ok(Some(RgbaImage::from_pixel(
-                        160,
-                        90,
-                        image::Rgba([count, 0, 0, 255]),
+                    Ok(Some((
+                        Instant::now(),
+                        RgbaImage::from_pixel(160, 90, image::Rgba([count, 0, 0, 255])),
                     )))
+                },
+                |frame, image| {
+                    *image = frame;
+                    Ok(())
                 },
             )
             .unwrap();
@@ -1059,13 +1310,15 @@ mod tests {
         let take = capture
             .record(
                 RgbaImage::new(161, 91),
+                "rgba",
                 &stop,
                 || Some((45, 70)),
-                || {
+                |_| {
                     thread::sleep(Duration::from_millis(400));
                     stop.store(true, Ordering::Release);
-                    Ok(None)
+                    Ok(None::<(Instant, ())>)
                 },
+                |_, _| Ok(()),
             )
             .unwrap();
         let Take::Project(path) = take else {

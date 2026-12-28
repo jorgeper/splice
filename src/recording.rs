@@ -609,9 +609,27 @@ fn draw_pointer(image: &mut RgbaImage, source: Source, pointer: Option<&Pointer>
         );
     }
 }
+/// A frame with the moment the display showed it. Only Windows says when;
+/// elsewhere it is the moment the frame arrived.
+#[cfg(windows)]
+fn timed(frame: desktop::Timed) -> (Instant, xcap::Frame) {
+    frame
+}
+#[cfg(not(windows))]
+fn timed(frame: xcap::Frame) -> (Instant, xcap::Frame) {
+    (Instant::now(), frame)
+}
+/// Gives the memory of a frame that is done with back to the recorder.
+pub(crate) fn recycle(image: RgbaImage) {
+    #[cfg(windows)]
+    desktop::recycle(image.into_raw());
+    #[cfg(not(windows))]
+    drop(image);
+}
 /// A new frame of the screen, or only the pointer having moved over the old one.
 struct Captured {
     frame: Option<xcap::Frame>,
+    /// When the display showed it, since the recording started.
     at: Duration,
     pointer: Option<Pointer>,
 }
@@ -714,9 +732,17 @@ fn begin(
                 }
             }
             let monitor = selected.ok_or("The selected display is no longer available.")?;
+            // A video takes the display's own byte order; a GIF needs RGBA.
             #[cfg(windows)]
-            let (recorder, frames, source) =
-                desktop::start(monitor.id().map_err(error)?, source, fps)?;
+            let (recorder, frames, source) = desktop::start(
+                monitor.id().map_err(error)?,
+                source,
+                fps,
+                match &output {
+                    Output::Gif(_) => desktop::Order::Rgba,
+                    Output::Project(_) => desktop::Order::Bgra,
+                },
+            )?;
             #[cfg(not(windows))]
             let (recorder, frames, source) = {
                 let options = xcap::VideoRecorderOptions::default()
@@ -737,7 +763,7 @@ fn begin(
                 })
                 .and_then(|frame| {
                     let pointer = draw_pointer.then(|| pointers.sample()).flatten();
-                    Ok((cut(frame, source)?, pointer))
+                    Ok((cut(timed(frame).1, source)?, pointer))
                 });
             let first = match first {
                 Ok(first) => first,
@@ -763,22 +789,20 @@ fn begin(
             recorder.stop().map_err(error)?;
             return Err("Recording was canceled before it could start.".into());
         }
-        let (sender, receiver) = mpsc::sync_channel(1);
+        let (sender, receiver) = mpsc::sync_channel(2);
         let reading = stopping.clone();
-        // Keep capture independent of compression, with at most one full-size
-        // frame queued for the encoder.
+        // Keep capture independent of compression, with only a few full-size
+        // frames queued for the encoder.
         let reader = thread::spawn(move || {
             // A frame the encoder had no room for yet; a newer one replaces it.
-            let mut waiting: Option<xcap::Frame> = None;
+            let mut waiting: Option<(Instant, xcap::Frame)> = None;
             let mut drawn = first_pointer_key;
             while !reading.load(Ordering::Acquire) {
+                // Every frame that arrives was chosen for the frame rate, so
+                // each goes on in its turn, with the time the display showed it.
                 match frames.recv_timeout(Duration::from_secs_f64(1. / f64::from(fps))) {
-                    Ok(mut frame) => {
-                        while let Ok(newer) = frames.try_recv() {
-                            stats::STATS.discarded.add();
-                            frame = newer;
-                        }
-                        if waiting.replace(frame).is_some() {
+                    Ok(frame) => {
+                        if waiting.replace(timed(frame)).is_some() {
                             stats::STATS.discarded.add();
                         }
                     }
@@ -792,13 +816,18 @@ fn begin(
                 if waiting.is_none() && key == drawn {
                     continue;
                 }
+                let (shown, frame) = waiting.take().unzip();
                 match sender.try_send(Captured {
-                    frame: waiting.take(),
-                    at: started.elapsed(),
+                    frame,
+                    at: shown
+                        .unwrap_or_else(Instant::now)
+                        .saturating_duration_since(started),
                     pointer,
                 }) {
                     Ok(()) => drawn = key,
-                    Err(TrySendError::Full(captured)) => waiting = captured.frame,
+                    Err(TrySendError::Full(captured)) => {
+                        waiting = captured.frame.map(|frame| (started + captured.at, frame));
+                    }
                     Err(TrySendError::Disconnected(_)) => break,
                 }
             }
@@ -814,7 +843,7 @@ fn begin(
             )
             .map(Take::Gif),
             Output::Project(capture) => {
-                capture.screen(first, first_pointer, receiver, &stopping, source)
+                capture.screen(first, first_pointer, receiver, &stopping, source, started)
             }
         };
         stopping.store(true, Ordering::Release);
