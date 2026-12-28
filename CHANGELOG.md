@@ -31,6 +31,7 @@ What changed for the people who use Splice, newest first.
 - Setting up an agent with `node agent/install.mjs` works on a Windows that is set to run no PowerShell scripts, as it comes, when the agent's command was installed by npm. It stopped with "running scripts is disabled".
 - An export onto a file that is open in a player is kept, under the next free name beside it, and Splice says so. After the whole encode it failed with "Access is denied" and the export was thrown away.
 - A change in Settings no longer undoes a setting changed elsewhere while the window was open, such as the pointer switch on the recording bar or a shortcut chosen in the walkthrough.
+- An agent whose call to a shared editor takes longer than 45 seconds is told the editor is busy. It was told the editor had disconnected, though it was still shared.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

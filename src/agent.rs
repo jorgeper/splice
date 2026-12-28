@@ -113,6 +113,15 @@ fn listen(
     folder: &std::path::Path,
     dispatch: impl Fn(Value) -> bool + Send + 'static,
 ) -> Result<Share, String> {
+    listen_for(folder, Duration::from_secs(45), dispatch)
+}
+
+/// `patience` is how long a call may wait for the editor's answer.
+fn listen_for(
+    folder: &std::path::Path,
+    patience: Duration,
+    dispatch: impl Fn(Value) -> bool + Send + 'static,
+) -> Result<Share, String> {
     let socket = TcpListener::bind(("127.0.0.1", 0)).map_err(error)?;
     let addr = socket.local_addr().map_err(error)?;
     let mut bytes = [0; 32];
@@ -151,14 +160,26 @@ fn listen(
                     break;
                 }
                 // Serialize calls. A late response must never reach another caller.
-                while let Ok((key, reply)) = rx.recv_timeout(Duration::from_secs(45)) {
-                    if key == id {
-                        if !stopped.load(Ordering::Acquire) {
-                            let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
-                            let _ = stream.write_all(reply.to_string().as_bytes());
+                let reply = loop {
+                    match rx.recv_timeout(patience) {
+                        Ok((key, reply)) if key == id => break Some(reply),
+                        Ok(_) => {}
+                        // The editor is still shared and may yet make the
+                        // edit. A connection closed without a word reads as
+                        // "Editor disconnected" on the other side.
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            break Some(
+                                json!({"error":"Editor busy. Read state before retrying."}),
+                            );
                         }
-                        break;
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break None,
                     }
+                };
+                if let Some(reply) = reply
+                    && !stopped.load(Ordering::Acquire)
+                {
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                    let _ = stream.write_all(reply.to_string().as_bytes());
                 }
             }
         })
@@ -216,6 +237,25 @@ mod tests {
         assert_eq!(serde_json::from_reader::<_, u32>(&mut good).unwrap(), 42);
         drop(share);
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_call_the_editor_does_not_answer_in_time_is_told_it_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let share = listen_for(dir.path(), Duration::from_millis(200), |_| true).unwrap();
+        let endpoint: Value =
+            serde_json::from_slice(&std::fs::read(&share._endpoint).unwrap()).unwrap();
+        let mut client = TcpStream::connect(share.addr).unwrap();
+        writeln!(
+            client,
+            "{}",
+            json!({"token":endpoint["token"], "call":{"name":"state"}})
+        )
+        .unwrap();
+        let mut said = String::new();
+        client.read_to_string(&mut said).unwrap();
+        let said: Value = serde_json::from_str(&said).expect("an answer, not a closed connection");
+        assert!(said["error"].as_str().unwrap().contains("busy"));
     }
 
     #[test]
