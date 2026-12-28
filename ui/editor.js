@@ -322,9 +322,16 @@ export function draw(mark, ctx = canvas.getContext("2d")) {
       ctx.font = 'bold '+(radius*1.25)+'px system-ui';
       ctx.fillText(String(mark.number),a.x,a.y,radius*1.7); break;
     }
-    case "crop":
-      ctx.strokeStyle = "#fff"; ctx.lineWidth = 1; ctx.setLineDash([5,4]);
+    case "crop": {
+      // Sized in screen pixels, and dark under white: a white line one image
+      // pixel wide is lost on a light capture, and thinner than a screen
+      // pixel on a capture scaled down to fit the window.
+      const px = pixelScale();
+      ctx.lineWidth = 1.5*px;
+      ctx.strokeStyle = "#000"; ctx.strokeRect(r.x,r.y,r.w,r.h);
+      ctx.strokeStyle = "#fff"; ctx.setLineDash([5*px,4*px]);
       ctx.strokeRect(r.x,r.y,r.w,r.h); break;
+    }
   }
   ctx.restore();
 }
