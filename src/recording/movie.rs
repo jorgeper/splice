@@ -1079,6 +1079,7 @@ mod tests {
     // Records scripts/smoothness/pattern.html for scripts/smoothness/measure.js.
     // SPLICE_MEASURE is "fps;x,y,width,height;seconds;folder": the area in
     // pixels of the whole desktop, with a width of 0 for the display at x,y.
+    // scripts/smoothness/README.md has the steps.
     #[cfg(windows)]
     #[test]
     #[ignore = "requires SPLICE_MEASURE, the moving pattern on screen and FFmpeg"]
@@ -1114,7 +1115,21 @@ mod tests {
             dimensions,
             origin,
         };
-        let options = serde_json::from_value(serde_json::json!({ "fps": fps })).unwrap();
+        // A fifth part, "window", records the pattern's own window instead.
+        let window = (parts.get(4) == Some(&"window")).then(|| {
+            xcap::Window::all()
+                .unwrap()
+                .into_iter()
+                .find(|w| {
+                    w.title()
+                        .is_ok_and(|t| t.starts_with("Splice motion pattern"))
+                })
+                .expect("the pattern's window is not open")
+                .id()
+                .unwrap()
+        });
+        let options =
+            serde_json::from_value(serde_json::json!({ "fps": fps, "window": window })).unwrap();
         let capture = Capture::new(PathBuf::from(parts[3]), options).unwrap();
         // A fifth part, "pointer", moves a magenta square of its own across
         // the area at 600 pixels a second, for a screen that does not change.
