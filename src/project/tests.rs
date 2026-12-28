@@ -552,3 +552,40 @@ fn animated_patches_follow_mouse_transitions_and_sound_only_mix() {
     assert!(audio[52000..84000].iter().any(|v| *v != 0));
     assert!(audio[108000..180000].iter().all(|v| *v == 0));
 }
+
+#[test]
+#[ignore = "requires FFmpeg with H.264 and GIF"]
+fn a_gif_plays_at_the_speed_of_the_video() {
+    use image::AnimationDecoder;
+    for (fps, shown) in [(20, 20), (30, 30), (60, 30)] {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(
+            ffmpeg()
+                .args(["-v", "error", "-f", "lavfi", "-i"])
+                .arg(format!("testsrc2=size=320x180:rate={fps}"))
+                .args(["-t", "1"])
+                .arg(folder.path().join(SCREEN))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let path =
+            Project::create(folder.path(), fps, fps, (320, 180), [false; 3], vec![]).unwrap();
+        let project = Project::load(&path).unwrap();
+        let gif = folder.path().join("second.gif");
+        export::render(&project, &path, &gif, Format::Gif, &[], None).unwrap();
+        let delays: Vec<u32> =
+            image::codecs::gif::GifDecoder::new(std::io::BufReader::new(File::open(gif).unwrap()))
+                .unwrap()
+                .into_frames()
+                .map(|frame| frame.unwrap().delay().numer_denom_ms().0)
+                .collect();
+        // Browsers show a frame of a hundredth of a second for a tenth of one.
+        assert!(delays.iter().all(|&ms| ms >= 20), "{fps} fps: {delays:?}");
+        assert_eq!(delays.len(), shown, "{fps} fps");
+        assert!(
+            (980..=1020).contains(&delays.iter().sum::<u32>()),
+            "{fps} fps"
+        );
+    }
+}

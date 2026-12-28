@@ -14,6 +14,7 @@ What changed for the people who use Splice, newest first.
 - Restore original media works in an open video project whose replaced track was deleted from its folder. Every save failed until then.
 - Show project opens the project's folder on Windows, with the project file selected. It opened Documents.
 - Quitting Splice while an editor is shared with an agent ends the share. The copies of your recordings that the agent worked on stayed in the temp folder.
+- An animated GIF exported from a 60 fps video project plays at the right speed in browsers and chat apps. It played about three times too slow and stuttered. The GIF has 30 frames a second, the most a GIF can show evenly.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

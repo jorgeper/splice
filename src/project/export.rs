@@ -146,6 +146,13 @@ fn graph(
         graph.push_str(&p.filter());
     }
     if format == Format::Gif {
+        // A GIF times its frames in hundredths of a second, and browsers show
+        // a frame of one hundredth for a tenth of a second. At 60 frames a
+        // second every third frame is that short: the GIF played about three
+        // times too slow. Every other frame is kept instead.
+        if project.fps > 50 {
+            graph.push_str(&format!(",fps={}", project.fps / 2));
+        }
         // Per-frame palettes avoid buffering the entire edited recording for a global palette.
         graph.push_str(&format!(
             ",scale='min(iw,{GIF_MAX_EDGE})':'min(ih,{GIF_MAX_EDGE})':force_original_aspect_ratio=decrease:flags=lanczos,\
