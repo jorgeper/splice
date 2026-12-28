@@ -811,6 +811,10 @@ for (const button of document.querySelectorAll("[data-tool]")) {
 canvas.onpointerdown = event => {
   if (busy || !viewport || draft || dragEdit || event.button !== 0) return;
   event.preventDefault();
+  // A field of the palette keeps what was typed when it loses the focus, and
+  // a press on the canvas does not take the focus from it. It is taken here,
+  // while the mark the text was typed for is still the selected one.
+  if (options.contains(document.activeElement)) document.activeElement.blur();
   const point = position(event);
   pointer = event.pointerId;
   canvas.setPointerCapture(pointer);

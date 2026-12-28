@@ -22,6 +22,7 @@ What changed for the people who use Splice, newest first.
 - F5, Ctrl+R and the right-click menu no longer reload a Splice window on Windows. In the screenshot editor a reload threw away the capture and every mark on it.
 - Closing Settings or the walkthrough while a shortcut button waits for keys no longer leaves all three shortcuts off until Splice is restarted. On a Mac, clicking elsewhere ends the wait.
 - In the screenshot editor Delete, Backspace and V work after the Width slider, the colour, a checkbox or a menu of the palette was used, and Escape cancels a stroke. They did nothing until a toolbar button was clicked.
+- A note typed for an AI guide is kept when you go on drawing or click another mark without pressing Enter. It was lost, or landed on the guide clicked next.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21
