@@ -6,7 +6,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use tauri::{
-    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, WebviewWindow, WindowEvent,
     ipc::{InvokeBody, Request, Response},
 };
 use tauri_plugin_dialog::DialogExt;
@@ -37,7 +37,7 @@ pub fn open(app: &AppHandle, png: Vec<u8>, focus: Option<platform::Focus>) -> Re
             saved,
         },
     );
-    let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("editor.html".into()))
+    let result = crate::window(app, &label, "editor.html")
         .title(format!("Splice — Capture {id}"))
         .inner_size(980., 700.)
         .min_inner_size(560., 400.)

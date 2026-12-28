@@ -13,8 +13,7 @@ use std::{
     },
 };
 use tauri::{
-    AppHandle, Manager, UriSchemeContext, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent, Wry,
+    AppHandle, Manager, UriSchemeContext, WebviewWindow, WindowEvent, Wry,
     http::{Request, Response},
 };
 use tauri_plugin_dialog::DialogExt;
@@ -591,7 +590,7 @@ pub fn open(app: &AppHandle, path: PathBuf) -> Result<(), String> {
         .and_then(Path::file_name)
         .unwrap_or_default()
         .to_string_lossy();
-    let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("project.html".into()))
+    let window = crate::window(app, &label, "project.html")
         .title(format!("Splice — {name}"))
         .inner_size(1080., 760.)
         .min_inner_size(760., 540.)

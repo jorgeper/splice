@@ -19,6 +19,7 @@ What changed for the people who use Splice, newest first.
 - Signing in to Google for a YouTube upload no longer times out when the browser's answer arrives a moment late.
 - After a YouTube upload the dialog shows the visibility YouTube gave the video. It showed "undefined".
 - Alt+F4 while choosing an area cancels the selection, as Escape does. It made Splice quit, or left it in the tray unable to capture or record until it was restarted.
+- F5, Ctrl+R and the right-click menu no longer reload a Splice window on Windows. In the screenshot editor a reload threw away the capture and every mark on it.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

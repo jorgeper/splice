@@ -11,7 +11,7 @@
       "label": "capture", "title": "Splice", "visible": false, "focus": false,
       "decorations": false, "shadow": false, "alwaysOnTop": true,
       "resizable": false, "skipTaskbar": true,
-      "transparent": true
+      "transparent": true, "browserAcceleratorKeys": false
     }],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' blob:; media-src track: http://track.localhost"

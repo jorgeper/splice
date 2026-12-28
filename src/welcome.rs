@@ -6,7 +6,7 @@
 //! makes goes through the same commands.
 
 use super::{error, settings};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, WindowEvent};
 
 const LABEL: &str = "welcome";
 
@@ -14,14 +14,13 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
     let window = match app.get_webview_window(LABEL) {
         Some(window) => window,
         None => {
-            let window =
-                WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("welcome.html".into()))
-                    .title("Welcome to Splice")
-                    .inner_size(700., 720.)
-                    .min_inner_size(520., 560.)
-                    .center()
-                    .build()
-                    .map_err(error)?;
+            let window = crate::window(app, LABEL, "welcome.html")
+                .title("Welcome to Splice")
+                .inner_size(700., 720.)
+                .min_inner_size(520., 560.)
+                .center()
+                .build()
+                .map_err(error)?;
             // Closing the window counts as skipping the walkthrough.
             let app = app.clone();
             window.on_window_event(move |event| {

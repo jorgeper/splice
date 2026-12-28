@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -334,7 +334,7 @@ pub fn keep(app: &AppHandle, png: &[u8], existing: Option<PathBuf>) -> Option<Pa
 pub fn open(app: &AppHandle) -> Result<(), String> {
     let window = match app.get_webview_window("settings") {
         Some(window) => window,
-        None => WebviewWindowBuilder::new(app, "settings", WebviewUrl::App("settings.html".into()))
+        None => crate::window(app, "settings", "settings.html")
             .title("Splice Settings")
             .inner_size(640., 780.)
             .min_inner_size(420., 360.)

@@ -263,6 +263,22 @@ fn reset_capture_item(app: &AppHandle) {
     #[cfg(not(target_os = "macos"))]
     let _ = app;
 }
+/// Starts a window for one of Splice's own pages. What the web view offers a
+/// browser is off: its keys (F5 and Ctrl+R reload, Ctrl+P prints) and its
+/// right-click menu (Refresh, Back). Reloading a page throws away what it
+/// holds, in the screenshot editor the capture and every mark on it.
+fn window<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    page: &str,
+) -> tauri::WebviewWindowBuilder<'a, Wry, AppHandle> {
+    tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
+        .browser_accelerator_keys(false)
+        .initialization_script(NO_BROWSER_MENU)
+}
+/// Text fields keep their menu, for cut, copy and paste.
+const NO_BROWSER_MENU: &str = "addEventListener('contextmenu', event => { \
+    if (!event.target.closest?.('input, textarea')) event.preventDefault(); });";
 /// The overlay a region is chosen on, made with Splice and kept until it quits.
 const CAPTURE: &str = "capture";
 const CANCEL_CAPTURE: &str = "window.cancelCapture?.()";

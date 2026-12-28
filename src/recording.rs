@@ -22,10 +22,7 @@ use std::{
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
-use tauri::{
-    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
-    ipc::Response,
-};
+use tauri::{AppHandle, Manager, State, WebviewWindow, WindowEvent, ipc::Response};
 use tauri_plugin_dialog::DialogExt;
 use tempfile::NamedTempFile;
 
@@ -115,7 +112,7 @@ fn join(worker: JoinHandle<Result<Take, String>>) -> Result<Take, String> {
 }
 
 fn controls(app: &AppHandle, monitor: bool) -> Result<WebviewWindow, String> {
-    let window = WebviewWindowBuilder::new(app, CONTROLS, WebviewUrl::App("recorder.html".into()))
+    let window = crate::window(app, CONTROLS, "recorder.html")
         .title("Splice — Recording")
         .inner_size(288., if monitor { 226. } else { 64. })
         .resizable(false)
@@ -300,12 +297,12 @@ pub async fn arrange_windows(
     let testing = sound.is_some();
     let bar = if let Some(setup) = sound {
         let data = serde_json::to_string(&setup).map_err(error)?;
-        WebviewWindowBuilder::new(app, SOUND_TEST, WebviewUrl::App("sound-test.html".into()))
+        crate::window(app, SOUND_TEST, "sound-test.html")
             .title("Splice — Test computer audio")
             .initialization_script(format!("window.soundSetup = {data};"))
             .inner_size(464., 116.)
     } else {
-        WebviewWindowBuilder::new(app, ARRANGE, WebviewUrl::App("arrange.html".into()))
+        crate::window(app, ARRANGE, "arrange.html")
             .title("Splice — Arrange windows")
             .inner_size(436., 52.)
     }
@@ -1018,7 +1015,7 @@ fn open(app: &AppHandle, clip: Clip, focus: Option<platform::Focus>) -> Result<(
         .lock()
         .map_err(error)?
         .insert(label.clone(), Video { clip, focus, saved });
-    let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("video.html".into()))
+    let result = crate::window(app, &label, "video.html")
         .title(format!("Splice — Recording {id}"))
         .inner_size(980., 700.)
         .min_inner_size(560., 400.)
