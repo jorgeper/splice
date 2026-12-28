@@ -1,4 +1,4 @@
-use super::{Captured, Pointer, Source, Take, cut, draw_pointer};
+use super::{Captured, Pointer, Source, Take, cut, draw_pointer, stats::STATS};
 use crate::{
     error,
     project::{self, AUDIO, CAMERA, Project, SCREEN, ffmpeg, unavailable},
@@ -218,11 +218,14 @@ impl Capture {
                     }
                     Err(_) => return Err("The display stopped sending frames.".into()),
                 };
+                let preparing = Instant::now();
                 if let Some(frame) = captured.frame {
+                    STATS.received.add();
                     area = cut(frame, source)?;
                 }
                 let mut image = area.clone();
                 draw_pointer(&mut image, source, captured.pointer.as_ref());
+                STATS.prepare.since(preparing);
                 Ok(Some(image))
             },
         )
@@ -338,7 +341,10 @@ impl Capture {
                         }
                     }
                 }
+                let writing = Instant::now();
                 screen.write(image.as_raw())?;
+                STATS.write.since(writing);
+                STATS.written.add();
                 for device in &mut devices {
                     device.check()?;
                 }
@@ -356,6 +362,7 @@ impl Capture {
                 deadline += interval;
                 let now = Instant::now();
                 if now > deadline + interval {
+                    STATS.overrun.add();
                     deadline = now;
                 }
                 thread::sleep(deadline.saturating_duration_since(now));
@@ -639,6 +646,20 @@ impl Encoder {
             .ok_or("No encoder output.")?
             .read_to_string(&mut progress)
             .map_err(error)?;
+        let last = |name: &str| {
+            progress
+                .lines()
+                .rev()
+                .find_map(|line| line.strip_prefix(name))
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0)
+        };
+        STATS
+            .encoder_repeated
+            .store(last("dup_frames="), Ordering::Relaxed);
+        STATS
+            .encoder_dropped
+            .store(last("drop_frames="), Ordering::Relaxed);
         progress
             .lines()
             .rev()
@@ -808,6 +829,67 @@ mod tests {
                 .count();
             assert!(changes >= 4, "only {changes} changes in half a second");
         }
+    }
+
+    // Records scripts/smoothness/pattern.html for scripts/smoothness/measure.js.
+    // SPLICE_MEASURE is "fps;x,y,width,height;seconds;folder": the area in
+    // pixels of the whole desktop, with a width of 0 for the display at x,y.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires SPLICE_MEASURE, the moving pattern on screen and FFmpeg"]
+    fn measure_a_recording_of_the_moving_pattern() {
+        use crate::recording::{Output, Region, begin, join};
+        let Ok(plan) = std::env::var("SPLICE_MEASURE") else {
+            return;
+        };
+        let parts: Vec<_> = plan.split(';').collect();
+        let fps: u32 = parts[0].parse().unwrap();
+        let area: Vec<i32> = parts[1].split(',').map(|n| n.parse().unwrap()).collect();
+        let seconds: f64 = parts[2].parse().unwrap();
+        let monitor = xcap::Monitor::from_point(area[0], area[1]).unwrap();
+        let origin = (monitor.x().unwrap(), monitor.y().unwrap());
+        let dimensions = (monitor.width().unwrap(), monitor.height().unwrap());
+        let region = if area[2] == 0 {
+            Region {
+                x: 0,
+                y: 0,
+                width: dimensions.0,
+                height: dimensions.1,
+            }
+        } else {
+            Region {
+                x: (area[0] - origin.0) as u32,
+                y: (area[1] - origin.1) as u32,
+                width: area[2] as u32,
+                height: area[3] as u32,
+            }
+        };
+        let source = Source {
+            region,
+            dimensions,
+            origin,
+        };
+        let options = serde_json::from_value(serde_json::json!({ "fps": fps })).unwrap();
+        let capture = Capture::new(PathBuf::from(parts[3]), options).unwrap();
+        let folder = capture.folder.clone();
+        STATS.take();
+        let run = begin(
+            monitor.id().unwrap(),
+            source,
+            true,
+            None,
+            Output::Project(capture),
+        )
+        .unwrap();
+        thread::sleep(Duration::from_secs_f64(seconds));
+        run.stop.store(true, Ordering::Release);
+        join(run.worker).unwrap();
+        fs::write(
+            folder.join("stats.json"),
+            serde_json::to_vec_pretty(&STATS.take()).unwrap(),
+        )
+        .unwrap();
+        println!("{}", folder.display());
     }
 
     // Only run with an explicitly named test output, e.g. a virtual cable.

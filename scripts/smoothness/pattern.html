@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Splice motion pattern</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #202020; overflow: hidden; cursor: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas id="c"></canvas>
+<script>
+// A moving picture whose every frame can be told apart, for measuring a
+// recording with measure.js. Each frame draws, in device pixels:
+//   - a magenta bar that marks where the code is,
+//   - 48 black or white blocks under it: the frame's number (16 bits), its
+//     time in milliseconds (16), how many frames this page itself drew late
+//     (8) and a checksum (8), most significant bit first,
+//   - a bar and a wheel that move with time, for a person to watch.
+const BITS = 48, BLOCK = 20, AT = 150, MARK = 16, ROW = 40;
+const canvas = document.getElementById("c");
+const g = canvas.getContext("2d", { alpha: false, desynchronized: false });
+let number = 0, late = 0, last = 0, period = 0, periods = [];
+
+function size() {
+  canvas.width = Math.round(innerWidth * devicePixelRatio);
+  canvas.height = Math.round(innerHeight * devicePixelRatio);
+}
+addEventListener("resize", size);
+size();
+
+function draw(now) {
+  if (last) {
+    const gap = now - last;
+    // Learn the display's own period from the first second, then count misses.
+    if (periods.length < 120) {
+      periods.push(gap);
+      period = [...periods].sort((a, b) => a - b)[periods.length >> 1];
+    } else if (gap > period * 1.5) {
+      late = Math.min(255, late + 1);
+    }
+  }
+  last = now;
+  number = (number + 1) & 0xffff;
+  const time = Math.floor(now) & 0xffff;
+  const bytes = [number >> 8, number & 255, time >> 8, time & 255, late];
+  bytes.push(bytes.reduce((a, b) => a + b, 0) & 255);
+
+  const w = canvas.width, h = canvas.height;
+  g.fillStyle = "#202020";
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = "#ff00ff";
+  g.fillRect(AT, AT, BITS * BLOCK, MARK);
+  for (let i = 0; i < BITS; i++) {
+    g.fillStyle = (bytes[i >> 3] >> (7 - (i & 7))) & 1 ? "#ffffff" : "#000000";
+    g.fillRect(AT + i * BLOCK, AT + MARK, BLOCK, ROW);
+  }
+
+  // What a person watches: steady motion shows every lost or doubled frame.
+  const top = AT + MARK + ROW + 30;
+  const sweep = (now % 2000) / 2000;
+  g.fillStyle = "#f2c230";
+  g.fillRect(Math.round(sweep * (w - 40)), top, 40, Math.max(60, h - top - 320));
+  const cx = Math.min(w - 170, AT + 150), cy = h - 160, turn = (now % 1000) / 1000 * Math.PI * 2;
+  g.strokeStyle = "#5a5a5a";
+  g.lineWidth = 6;
+  g.beginPath();
+  g.arc(cx, cy, 120, 0, Math.PI * 2);
+  g.stroke();
+  g.strokeStyle = "#4fc3f7";
+  g.lineWidth = 12;
+  g.beginPath();
+  g.moveTo(cx, cy);
+  g.lineTo(cx + Math.cos(turn) * 110, cy + Math.sin(turn) * 110);
+  g.stroke();
+  g.fillStyle = "#e0e0e0";
+  g.font = "48px monospace";
+  g.fillText(String(number).padStart(5, "0"), cx + 160, cy + 16);
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>

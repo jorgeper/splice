@@ -1,7 +1,7 @@
 //! Windows Graphics Capture. Always dequeue and release a frame, even when
 //! skipping it for the requested frame rate. Otherwise a fast display fills
 //! the two-slot frame pool and stops delivering updates.
-use super::{Region, Source, error};
+use super::{Region, Source, error, stats::STATS};
 use std::{
     sync::{
         Mutex,
@@ -133,6 +133,7 @@ fn open(id: u32, source: Source, fps: u32) -> Result<(Desktop, Receiver<xcap::Fr
     pool.FrameArrived(&TypedEventHandler::<Direct3D11CaptureFramePool, _>::new(
         move |pool, _| {
             let frame = pool.ok()?.TryGetNextFrame()?;
+            STATS.offered.add();
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             let (deadline, sender) = &mut *state;
             let now = Instant::now();
@@ -140,13 +141,19 @@ fn open(id: u32, source: Source, fps: u32) -> Result<(Desktop, Receiver<xcap::Fr
                 && now + Duration::from_millis(1) >= *deadline
             {
                 *deadline = (*deadline + interval).max(now);
-                match read(&frame, source, &context, &staging) {
+                let read = read(&frame, source, &context, &staging);
+                STATS.copy.since(now);
+                match read {
                     Ok(image) => {
-                        let _ = tx.try_send(image);
+                        if tx.try_send(image).is_err() {
+                            STATS.discarded.add();
+                        }
                     }
                     // Disconnect the reader so it cannot silently repeat a stale frame.
                     Err(_) => *sender = None,
                 }
+            } else {
+                STATS.passed_over.add();
             }
             frame.Close()
         },

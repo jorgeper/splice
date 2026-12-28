@@ -32,6 +32,7 @@ use tempfile::NamedTempFile;
 #[cfg(windows)]
 mod desktop;
 pub mod movie;
+pub(crate) mod stats;
 
 const FPS: u32 = 10;
 pub(crate) const GIF_MAX_EDGE: u32 = 1280;
@@ -774,9 +775,12 @@ fn begin(
                 match frames.recv_timeout(Duration::from_secs_f64(1. / f64::from(fps))) {
                     Ok(mut frame) => {
                         while let Ok(newer) = frames.try_recv() {
+                            stats::STATS.discarded.add();
                             frame = newer;
                         }
-                        waiting = Some(frame);
+                        if waiting.replace(frame).is_some() {
+                            stats::STATS.discarded.add();
+                        }
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
