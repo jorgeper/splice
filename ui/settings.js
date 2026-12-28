@@ -63,7 +63,17 @@ async function run(command, args) {
   }
   render();
 }
-const write = patch => run("settings_write", { settings: { ...state.settings, ...patch } });
+// The recording bar, the walkthrough or another window may have changed a
+// setting since this page read them, and a write carries all of them. So what
+// was changed here goes over what Splice holds now, not over what the page
+// remembers: that undid the change made elsewhere.
+async function write(patch) {
+  let { settings } = state;
+  try {
+    ({ settings } = await invoke("settings_read"));
+  } catch { /* The write below says what is wrong. */ }
+  return run("settings_write", { settings: { ...settings, ...patch } });
+}
 
 // While recording, Splice lets go of its shortcuts so pressing one reaches this window.
 async function record(key) {
