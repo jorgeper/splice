@@ -474,6 +474,8 @@ fn main() {
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 recording::shutdown(app);
+                agent::shutdown(app);
+                project::shutdown(app);
             }
         });
 }

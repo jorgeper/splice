@@ -525,6 +525,14 @@ pub struct Projects {
     next: AtomicU64,
 }
 
+/// Removes what open project windows keep in the temp folder when Splice
+/// quits, which closes no window.
+pub fn shutdown(app: &AppHandle) {
+    if let Ok(mut assets) = app.state::<Projects>().assets.lock() {
+        assets.clear();
+    }
+}
+
 fn path(window: &WebviewWindow) -> Result<PathBuf, String> {
     window
         .state::<Projects>()

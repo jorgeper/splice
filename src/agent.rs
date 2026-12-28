@@ -42,6 +42,20 @@ pub fn disconnect(window: &tauri::Window) {
     }
 }
 
+/// Ends every share when Splice quits. Quitting closes no window and frees
+/// nothing by itself: the file that names each share would stay, and with it
+/// the copies of the recordings that an agent had checked out.
+pub fn shutdown(app: &tauri::AppHandle) {
+    app.state::<Shares>().end();
+}
+impl Shares {
+    fn end(&self) {
+        if let Ok(mut shares) = self.0.lock() {
+            shares.clear();
+        }
+    }
+}
+
 #[tauri::command]
 pub fn agent_share(
     window: WebviewWindow,
@@ -201,6 +215,19 @@ mod tests {
             .unwrap();
         assert_eq!(serde_json::from_reader::<_, u32>(&mut good).unwrap(), 42);
         drop(share);
+        assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn quitting_ends_every_share() {
+        let dir = tempfile::tempdir().unwrap();
+        let shares = Shares::default();
+        for label in ["editor-1", "project-1"] {
+            let share = listen(dir.path(), |_| true).unwrap();
+            shares.0.lock().unwrap().insert(label.into(), share);
+        }
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+        shares.end();
         assert_eq!(dir.path().read_dir().unwrap().count(), 0);
     }
 }
