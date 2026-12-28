@@ -97,8 +97,9 @@ impl Timing {
 }
 
 impl Stats {
-    /// Reads every number and sets it back to zero.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Reads every number and sets it back to zero. Only the test that
+    /// measures a recording reads them, and that one runs on Windows.
+    #[cfg_attr(not(all(test, windows)), allow(dead_code))]
     pub(crate) fn take(&self) -> serde_json::Value {
         serde_json::json!({
             "offered": self.offered.take(),
