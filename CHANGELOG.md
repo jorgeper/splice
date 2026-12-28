@@ -7,6 +7,7 @@ What changed for the people who use Splice, newest first.
 ### Fixed
 
 - Video recorded on Windows is smooth. At 60 fps a recording of a fast display repeated about three frames a second and jumped once a second. Now each frame of the video is a new picture of the screen, evenly spaced.
+- The mouse pointer moves in every frame of a video recorded on Windows. Over a screen that did not change it stood still in every second or third frame.
 
 ## 0.3.0-alpha.6 - 2026-12-21
 

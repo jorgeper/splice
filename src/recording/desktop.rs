@@ -40,6 +40,26 @@ use windows::{
 pub(super) struct Desktop {
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
+    _waits: ShortWaits,
+}
+
+/// Windows wakes a thread that waits for a set time only every 15.6 ms unless
+/// a program asks for more. A wait of one 60 fps frame then lasts two, and a
+/// pointer that moves over a still screen is drawn half as often as it should
+/// be. This asks for waits to the millisecond, for as long as it lives.
+struct ShortWaits;
+
+impl ShortWaits {
+    fn new() -> Self {
+        unsafe { windows_sys::Win32::Media::timeBeginPeriod(1) };
+        Self
+    }
+}
+
+impl Drop for ShortWaits {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::Media::timeEndPeriod(1) };
+    }
 }
 
 impl Desktop {
@@ -244,7 +264,14 @@ fn open(id: u32, source: Source, fps: u32, order: Order) -> Result<(Desktop, Rec
         },
     ))?;
     session.StartCapture()?;
-    Ok((Desktop { session, pool }, rx))
+    Ok((
+        Desktop {
+            session,
+            pool,
+            _waits: ShortWaits::new(),
+        },
+        rx,
+    ))
 }
 
 fn read(

@@ -2,6 +2,7 @@
 // not smooth: frames that repeat the one before, jumps, and uneven steps.
 //
 //   bun scripts/smoothness/measure.js <video> [--json]
+//   bun scripts/smoothness/measure.js <video> --pointer [--json]
 //
 // Needs ffmpeg and ffprobe on the PATH.
 import { spawnSync } from "node:child_process";
@@ -103,7 +104,51 @@ export function measure(video) {
   return { fps, width, height, ...judge(frames, fps) };
 }
 
-if (import.meta.main) {
+// A recording of a still screen with the test's own pointer on it: a magenta
+// square that moves `speed` pixels a second. Where it is says when it was drawn.
+export function measurePointer(video, speed = 600) {
+  const info = JSON.parse(run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+    "stream=width,height,r_frame_rate", "-of", "json", video])).streams[0];
+  const [num, den] = info.r_frame_rate.split("/").map(Number);
+  const fps = num / den, { width, height } = info;
+  const rows = 4, top = 110;
+  const pixels = run("ffmpeg", ["-v", "error", "-i", video, "-vf", `crop=${width}:${rows}:0:${top}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+  const size = width * rows * 3, ideal = 1000 / fps;
+  let last = null, doubled = 0, jumps = 0, even = 0, steps = 0, worst = 0, unread = 0, moved = 0;
+  const frames = Math.floor(pixels.length / size);
+  for (let f = 0; f < frames; f++) {
+    let sum = 0, count = 0;
+    for (let x = 0; x < width; x++) {
+      const i = f * size + x * 3;
+      if (pixels[i] > 190 && pixels[i + 1] < 70 && pixels[i + 2] > 190) { sum += x; count++; }
+    }
+    if (!count) { unread++; last = null; continue; }
+    const at = sum / count;
+    // The square starts over at the left: that step says nothing.
+    if (last !== null && at >= last) {
+      const step = (at - last) / speed * 1000;
+      steps++;
+      if (step < 0.5) doubled++; else { moved++; if (step > ideal * 1.5) jumps++; }
+      if (Math.abs(step - ideal) <= ideal * 0.4) even++;
+      worst = Math.max(worst, step);
+    }
+    last = at;
+  }
+  return { fps, width, height, frames, unread, positionsPerSecond: +(moved / (steps / fps)).toFixed(1), doubled, jumps,
+    evenPercent: steps ? +(100 * even / steps).toFixed(1) : 0, worstStepMs: +worst.toFixed(1), idealStepMs: +ideal.toFixed(1) };
+}
+
+if (import.meta.main && process.argv.includes("--pointer")) {
+  const m = measurePointer(process.argv[2]);
+  if (process.argv.includes("--json")) console.log(JSON.stringify(m));
+  else {
+    console.log(`${m.width}x${m.height} at ${m.fps} fps, ${m.frames} frames, the pointer over a still screen`);
+    console.log(`  different pointer positions per second: ${m.positionsPerSecond}`);
+    console.log(`  frames where the pointer did not move: ${m.doubled}`);
+    console.log(`  jumps (a step over ${(m.idealStepMs * 1.5).toFixed(0)} ms): ${m.jumps}, the longest ${m.worstStepMs} ms`);
+    console.log(`  steps of the right length: ${m.evenPercent}%; frames without the pointer: ${m.unread}`);
+  }
+} else if (import.meta.main) {
   const video = process.argv[2];
   if (!video) {
     console.error("usage: bun scripts/smoothness/measure.js <video> [--json]");

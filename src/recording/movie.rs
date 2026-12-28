@@ -1116,6 +1116,28 @@ mod tests {
         };
         let options = serde_json::from_value(serde_json::json!({ "fps": fps })).unwrap();
         let capture = Capture::new(PathBuf::from(parts[3]), options).unwrap();
+        // A fifth part, "pointer", moves a magenta square of its own across
+        // the area at 600 pixels a second, for a screen that does not change.
+        if parts.get(4) == Some(&"pointer") {
+            let square = Arc::new(RgbaImage::from_pixel(
+                24,
+                24,
+                image::Rgba([255, 0, 255, 255]),
+            ));
+            let began = Instant::now();
+            let corner = (
+                origin.0 + region.x as i32 + 40,
+                origin.1 + region.y as i32 + 100,
+            );
+            *crate::recording::TEST_POINTER.lock().unwrap() = Some(Box::new(move || {
+                let moved = (began.elapsed().as_secs_f64() * 600.) as i32 % 1000;
+                Some(Pointer {
+                    image: square.clone(),
+                    x: corner.0 + moved,
+                    y: corner.1,
+                })
+            }));
+        }
         let folder = capture.folder.clone();
         STATS.take();
         let run = begin(

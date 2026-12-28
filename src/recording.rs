@@ -626,6 +626,18 @@ pub(crate) fn recycle(image: RgbaImage) {
     #[cfg(not(windows))]
     drop(image);
 }
+/// A pointer that a test moves, in place of the one the person holds.
+#[cfg(test)]
+pub(crate) type TestPointer = Box<dyn Fn() -> Option<Pointer> + Send>;
+#[cfg(test)]
+pub(crate) static TEST_POINTER: Mutex<Option<TestPointer>> = Mutex::new(None);
+fn sample(pointers: &mut platform::PointerSampler) -> Option<Pointer> {
+    #[cfg(test)]
+    if let Some(pointer) = &*TEST_POINTER.lock().unwrap_or_else(|e| e.into_inner()) {
+        return pointer();
+    }
+    pointers.sample()
+}
 /// A new frame of the screen, or only the pointer having moved over the old one.
 struct Captured {
     frame: Option<xcap::Frame>,
@@ -762,7 +774,7 @@ fn begin(
                         .to_string()
                 })
                 .and_then(|frame| {
-                    let pointer = draw_pointer.then(|| pointers.sample()).flatten();
+                    let pointer = draw_pointer.then(|| sample(&mut pointers)).flatten();
                     Ok((cut(timed(frame).1, source)?, pointer))
                 });
             let first = match first {
@@ -797,21 +809,32 @@ fn begin(
             // A frame the encoder had no room for yet; a newer one replaces it.
             let mut waiting: Option<(Instant, xcap::Frame)> = None;
             let mut drawn = first_pointer_key;
+            // While the screen is still, look at the pointer once a frame, on
+            // a steady beat: looking a little late each time would show it
+            // standing still in one frame of every few.
+            let interval = Duration::from_secs_f64(1. / f64::from(fps));
+            let mut look = Instant::now() + interval;
             while !reading.load(Ordering::Acquire) {
                 // Every frame that arrives was chosen for the frame rate, so
                 // each goes on in its turn, with the time the display showed it.
-                match frames.recv_timeout(Duration::from_secs_f64(1. / f64::from(fps))) {
+                match frames.recv_timeout(look.saturating_duration_since(Instant::now())) {
                     Ok(frame) => {
                         if waiting.replace(timed(frame)).is_some() {
                             stats::STATS.discarded.add();
                         }
+                        look = Instant::now() + interval;
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Timeout) => {
+                        look += interval;
+                        if look < Instant::now() {
+                            look = Instant::now() + interval;
+                        }
+                    }
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
                 // The screen sends no frame when only the pointer moves, so
                 // its moves are sent on their own.
-                let pointer = draw_pointer.then(|| pointers.sample()).flatten();
+                let pointer = draw_pointer.then(|| sample(&mut pointers)).flatten();
                 let key = pointer.as_ref().map(Pointer::key);
                 if waiting.is_none() && key == drawn {
                     continue;
