@@ -762,7 +762,7 @@ $("#editText").onclick=()=>{
 };
 document.addEventListener("keydown",event=>{
   if (isVideo && (!canvas.classList.contains("drawing") || event.target.closest("#clipMenu"))) return;
-  if (busy || $("#entry").open || typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (busy || document.querySelector("dialog[open]") || typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
   // In a menu a letter chooses an entry.
   if (event.target.matches("select") && event.key.length === 1) return;
   if (event.key==="Escape" && (draft || dragEdit)) {
@@ -955,7 +955,7 @@ if (!isVideo) {
 }
 document.addEventListener("keydown",event => {
   // In a field that takes text these keys are the field's own.
-  if (isVideo || $("#entry").open || typing(event.target) || !(event.metaKey || event.ctrlKey)) return;
+  if (isVideo || document.querySelector("dialog[open]") || typing(event.target) || !(event.metaKey || event.ctrlKey)) return;
   switch (event.key.toLowerCase()) {
     case "z": event.preventDefault(); changeHistory(event.shiftKey); break;
     case "y": event.preventDefault(); changeHistory(true); break;
@@ -1020,7 +1020,7 @@ function showOptions(open) {
 }
 $("#appearance").onclick=()=>showOptions($("#options").hidden);
 document.addEventListener("keydown",event=>{
-  if (event.key==="Escape" && !$("#options").hidden && !$("#entry").open) {
+  if (event.key==="Escape" && !$("#options").hidden && !document.querySelector("dialog[open]")) {
     event.preventDefault();
     showOptions(false);
     $("#appearance").focus();

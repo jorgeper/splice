@@ -24,6 +24,7 @@ What changed for the people who use Splice, newest first.
 - In the screenshot editor Delete, Backspace and V work after the Width slider, the colour, a checkbox or a menu of the palette was used, and Escape cancels a stroke. They did nothing until a toolbar button was clicked.
 - A note typed for an AI guide is kept when you go on drawing or click another mark without pressing Enter. It was lost, or landed on the guide clicked next.
 - Ctrl+Z, Ctrl+C and Ctrl+S typed in the Number field of the screenshot editor act on the field. Ctrl+Z removed the step itself, and Ctrl+C copied the image and closed the editor.
+- With the Share dialog of an editor open, Delete, Ctrl+Z and Ctrl+S no longer act on the picture behind it.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21
