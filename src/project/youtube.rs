@@ -379,6 +379,19 @@ mod tests {
     }
 
     #[test]
+    fn the_dialog_reads_the_visibility_by_the_name_it_is_sent_under() {
+        let sent = serde_json::to_value(Uploaded {
+            id: "a".into(),
+            status: Visibility {
+                privacy: "private".into(),
+            },
+        })
+        .unwrap();
+        assert_eq!(sent["status"]["privacyStatus"], "private");
+        assert!(include_str!("../../ui/youtube.js").contains("result.status.privacyStatus"));
+    }
+
+    #[test]
     fn callback_requires_the_current_session() {
         assert!(callback("GET /?state=other&code=1 HTTP/1.1", "current").is_none());
         assert!(

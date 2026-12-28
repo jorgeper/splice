@@ -125,7 +125,7 @@ export function offerUpload({file, bytes}) {
     status.textContent = "Complete Google sign-in in your browser. Keep Splice open until the upload finishes.";
     try {
       const result = await invoke("youtube_upload", { details });
-      status.textContent = `Uploaded · ${result.status.privacy} · https://youtu.be/${result.id}`;
+      status.textContent = `Uploaded · ${result.status.privacyStatus} · https://youtu.be/${result.id}`;
       send.hidden = true;
     } catch (error) {
       status.textContent = String(error);
