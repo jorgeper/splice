@@ -10,6 +10,7 @@ What changed for the people who use Splice, newest first.
 - The mouse pointer moves in every frame of a video recorded on Windows. Over a screen that did not change it stood still in every second or third frame.
 - A video recording that cannot start, because the webcam or FFmpeg cannot be opened, no longer leaves an empty Video folder among your recordings.
 - A settings file with one value this version of Splice does not know, as a later version may write, no longer resets your shortcuts, folder and every other setting. The file is also replaced in one step, so a crash while saving cannot empty it.
+- Editing a long video project is quicker. With the pointer tracked, each edit of an hour's recording took over a second to save and read back. It takes a few thousandths of one now.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

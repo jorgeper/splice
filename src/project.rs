@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -460,14 +460,22 @@ impl Project {
     }
 
     fn load(path: &Path) -> Result<Self, String> {
-        let file = File::open(path).map_err(error)?;
-        if file.metadata().map_err(error)?.len() > MAX_BYTES {
+        let project = Self::read(path)?;
+        project.check_sources(path)?;
+        Ok(project)
+    }
+
+    /// The project as its file has it, whether or not its tracks are there.
+    fn read(path: &Path) -> Result<Self, String> {
+        if std::fs::metadata(path).map_err(error)?.len() > MAX_BYTES {
             return Err("This project file is too large.".into());
         }
+        // In one piece: read through the file itself, each byte is a call to
+        // the system, and an hour of pointer positions took most of a second.
+        let bytes = std::fs::read(path).map_err(error)?;
         let project: Self =
-            serde_json::from_reader(file).map_err(|e| format!("Invalid Splice project: {e}"))?;
+            serde_json::from_slice(&bytes).map_err(|e| format!("Invalid Splice project: {e}"))?;
         project.validate()?;
-        project.check_sources(path)?;
         Ok(project)
     }
 
@@ -498,10 +506,11 @@ impl Project {
         } else {
             1
         };
-        serde_json::to_writer(&mut tmp, self).map_err(error)?;
-        if tmp.as_file().metadata().map_err(error)?.len() > MAX_BYTES {
+        let bytes = serde_json::to_vec(self).map_err(error)?;
+        if bytes.len() as u64 > MAX_BYTES {
             return Err("Too much drawing data to save this project.".into());
         }
+        tmp.write_all(&bytes).map_err(error)?;
         tmp.as_file().sync_all().map_err(error)?;
         tmp.persist(path).map_err(error)?;
         Ok(())
