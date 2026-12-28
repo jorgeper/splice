@@ -12,6 +12,7 @@ What changed for the people who use Splice, newest first.
 - A settings file with one value this version of Splice does not know, as a later version may write, no longer resets your shortcuts, folder and every other setting. The file is also replaced in one step, so a crash while saving cannot empty it.
 - Editing a long video project is quicker. With the pointer tracked, each edit of an hour's recording took over a second to save and read back. It takes a few thousandths of one now.
 - Restore original media works in an open video project whose replaced track was deleted from its folder. Every save failed until then.
+- Show project opens the project's folder on Windows, with the project file selected. It opened Documents.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

@@ -1154,11 +1154,21 @@ pub async fn video_reveal(window: WebviewWindow) -> Result<(), String> {
     }
     reveal(&path)
 }
+/// A path as Explorer reads it. The long form (`\\?\C:\…`), which asking
+/// the system where a file really is gives, makes it open Documents instead.
+#[cfg(windows)]
+fn plain(path: &Path) -> String {
+    let text = path.display().to_string();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}"),
+        None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_string(),
+    }
+}
 #[cfg(windows)]
 pub(crate) fn reveal(path: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     std::process::Command::new("explorer")
-        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .raw_arg(format!("/select,\"{}\"", plain(path)))
         .spawn()
         .map_err(error)?;
     Ok(())
@@ -1191,6 +1201,25 @@ mod tests {
     use super::*;
     use image::{AnimationDecoder, codecs::gif::GifDecoder};
     use std::io::BufReader;
+
+    #[test]
+    #[cfg(windows)]
+    fn a_file_is_shown_to_explorer_by_its_plain_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("project.splice");
+        std::fs::write(&file, b"").unwrap();
+        // A video project keeps where its file really is, in the long form.
+        let real = file.canonicalize().unwrap();
+        assert!(real.display().to_string().starts_with(r"\\?\"));
+        let shown = plain(&real);
+        assert!(!shown.starts_with(r"\\?"));
+        assert_eq!(Path::new(&shown).canonicalize().unwrap(), real);
+        assert_eq!(
+            plain(Path::new(r"\\?\UNC\nas\video\a.mp4")),
+            r"\\nas\video\a.mp4"
+        );
+        assert_eq!(plain(Path::new(r"C:\Videos\a.mp4")), r"C:\Videos\a.mp4");
+    }
 
     fn region() -> Region {
         Region {
