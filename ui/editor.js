@@ -954,7 +954,8 @@ if (!isVideo) {
   $("#save").onclick = () => exportImage("save");
 }
 document.addEventListener("keydown",event => {
-  if (isVideo || $("#entry").open || event.target=== $("#guideNote") || !(event.metaKey || event.ctrlKey)) return;
+  // In a field that takes text these keys are the field's own.
+  if (isVideo || $("#entry").open || typing(event.target) || !(event.metaKey || event.ctrlKey)) return;
   switch (event.key.toLowerCase()) {
     case "z": event.preventDefault(); changeHistory(event.shiftKey); break;
     case "y": event.preventDefault(); changeHistory(true); break;
