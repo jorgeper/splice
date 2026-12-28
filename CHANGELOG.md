@@ -29,6 +29,7 @@ What changed for the people who use Splice, newest first.
 - Resizing a pen stroke with an arrowhead near the edge of a video can no longer push it out of the frame. The project then said "Changes not saved", and no later edit was saved either.
 - The preview of a video project shows the frame the playhead is on. At 30 and 60 fps it showed the frame before for every third position, so a Split or a cut landed one frame from the picture you chose.
 - Setting up an agent with `node agent/install.mjs` works on a Windows that is set to run no PowerShell scripts, as it comes, when the agent's command was installed by npm. It stopped with "running scripts is disabled".
+- An export onto a file that is open in a player is kept, under the next free name beside it, and Splice says so. After the whole encode it failed with "Access is denied" and the export was thrown away.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21

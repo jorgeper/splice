@@ -424,6 +424,28 @@ pub(super) fn render(
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    tmp.persist(destination).map_err(error)?;
-    Ok(())
+    place(tmp, destination)
+}
+
+/// Moves a finished export to where the person asked for it. On Windows a
+/// file that a player has open cannot be replaced, which is only known now,
+/// after the whole encode. The export is then kept under the next free name
+/// beside it, where it was thrown away.
+pub(super) fn place(tmp: tempfile::TempPath, destination: &Path) -> Result<(), String> {
+    let Err(refused) = tmp.persist(destination) else {
+        return Ok(());
+    };
+    let reason = error(&refused.error);
+    let (Some(folder), Some(name)) = (
+        destination.parent(),
+        destination.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Err(reason);
+    };
+    let other = crate::settings::unused_path(folder, name);
+    refused.path.persist(&other).map_err(|_| reason.clone())?;
+    Err(format!(
+        "{name} could not be replaced ({reason}). It may be open in another app. The export is saved as {}.",
+        other.file_name().unwrap_or_default().to_string_lossy()
+    ))
 }

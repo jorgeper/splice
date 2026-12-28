@@ -589,3 +589,41 @@ fn a_gif_plays_at_the_speed_of_the_video() {
         );
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn an_export_onto_a_file_that_is_open_is_kept_under_another_name() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let wanted = folder.path().join("demo.mp4");
+    fs::write(&wanted, b"the one before").unwrap();
+    // As a player holds the file it shows: others may read it, not replace it.
+    let player = File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&wanted)
+        .unwrap();
+    let finished = tempfile::Builder::new()
+        .suffix(".mp4")
+        .tempfile_in(folder.path())
+        .unwrap()
+        .into_temp_path();
+    fs::write(&finished, b"minutes of encoding").unwrap();
+    let said = export::place(finished, &wanted).unwrap_err();
+    assert!(said.contains("saved as demo (2).mp4"), "{said}");
+    assert_eq!(
+        fs::read(folder.path().join("demo (2).mp4")).unwrap(),
+        b"minutes of encoding"
+    );
+    assert_eq!(fs::read(&wanted).unwrap(), b"the one before");
+    drop(player);
+    // With nothing in the way the file goes where it was asked for.
+    let again = tempfile::Builder::new()
+        .tempfile_in(folder.path())
+        .unwrap()
+        .into_temp_path();
+    fs::write(&again, b"new").unwrap();
+    export::place(again, &wanted).unwrap();
+    assert_eq!(fs::read(&wanted).unwrap(), b"new");
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+}
