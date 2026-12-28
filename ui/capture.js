@@ -88,6 +88,9 @@ async function finish(region = null) {
   }
 }
 
+// Closing the overlay, as Alt+F4 does, gives the selection up like Escape.
+window.cancelCapture = () => finish();
+
 function showHint() {
   captureLabel.textContent = mode === "screenshot" ? "Screenshot"
     : format.value === "project" ? "Video project" : "Animated GIF";

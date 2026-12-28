@@ -263,6 +263,9 @@ fn reset_capture_item(app: &AppHandle) {
     #[cfg(not(target_os = "macos"))]
     let _ = app;
 }
+/// The overlay a region is chosen on, made with Splice and kept until it quits.
+const CAPTURE: &str = "capture";
+const CANCEL_CAPTURE: &str = "window.cancelCapture?.()";
 fn start(app: &AppHandle) {
     if recording::capturing(app) {
         return;
@@ -355,10 +358,20 @@ fn on_menu(app: &AppHandle, id: &str) {
 fn main() {
     tauri::Builder::default()
         .manage(agent::Shares::default())
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
-                agent::disconnect(window);
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Destroyed => agent::disconnect(window),
+            tauri::WindowEvent::CloseRequested { api, .. } if window.label() == CAPTURE => {
+                // Every capture and recording starts in this window, which is
+                // made once. Alt+F4 while choosing an area destroyed it: Splice
+                // quit when no other window was open, and otherwise could not
+                // capture again until it was restarted. Closing it now gives
+                // the selection up, as Escape does.
+                api.prevent_close();
+                if let Some(overlay) = window.app_handle().get_webview_window(CAPTURE) {
+                    let _ = overlay.eval(CANCEL_CAPTURE);
+                }
             }
+            _ => {}
         })
         .manage(Session::default())
         .manage(editor::Editors::default())
@@ -483,6 +496,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_overlay_has_what_closing_it_calls() {
+        let page = include_str!("../ui/capture.js");
+        let name = CANCEL_CAPTURE.trim_end_matches("?.()");
+        assert!(page.contains(&format!("{name} = ")));
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["app"]["windows"][0]["label"], CAPTURE);
+    }
     #[test]
     fn crop_preserves_dimensions_and_every_edge_pixel() {
         let source = RgbaImage::from_fn(240, 160, |x, y| image::Rgba([x as u8, y as u8, 128, 255]));
