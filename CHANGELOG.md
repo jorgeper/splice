@@ -9,6 +9,7 @@ What changed for the people who use Splice, newest first.
 - Video recorded on Windows is smooth. At 60 fps a recording of a fast display repeated about three frames a second and jumped once a second. Now each frame of the video is a new picture of the screen, evenly spaced.
 - The mouse pointer moves in every frame of a video recorded on Windows. Over a screen that did not change it stood still in every second or third frame.
 - A video recording that cannot start, because the webcam or FFmpeg cannot be opened, no longer leaves an empty Video folder among your recordings.
+- If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21
 

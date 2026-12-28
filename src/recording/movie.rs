@@ -660,7 +660,43 @@ impl Encoder {
         if let Some(level) = mic {
             return Self::monitored_mic(cmd, level);
         }
+        if camera {
+            return Self::watched(cmd, name);
+        }
         Self::start(&mut cmd, name)
+    }
+
+    /// Gives a recording a second, tiny output that Splice reads. FFmpeg
+    /// stops only when it is told to. Were Splice to end without telling it,
+    /// a webcam recorded without its monitor would be recorded for good. Now
+    /// that output breaks, and FFmpeg finishes the file and ends, as it does
+    /// for a webcam with its monitor and for a microphone with its meter.
+    fn watch(cmd: &mut Command) {
+        cmd.args([
+            "-map",
+            "0:v:0",
+            "-vf",
+            "fps=2,scale=16:8",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            "-flush_packets",
+            "1",
+            "pipe:1",
+        ]);
+    }
+
+    fn watched(mut cmd: Command, name: &'static str) -> Result<Self, String> {
+        Self::watch(&mut cmd);
+        let mut encoder = Self::start(&mut cmd, name)?;
+        let mut output = encoder.child.stdout.take().ok_or("No webcam output.")?;
+        thread::Builder::new()
+            .spawn(move || {
+                let _ = std::io::copy(&mut output, &mut std::io::sink());
+            })
+            .map_err(error)?;
+        Ok(encoder)
     }
 
     fn monitored_mic(mut cmd: Command, level: Arc<AtomicU8>) -> Result<Self, String> {
@@ -1311,6 +1347,34 @@ mod tests {
             peak = peak.max(x.hypot(y) / 400.);
         }
         assert!(peak > 0.001, "missing 997 Hz tone, amplitude {peak}");
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg with H.264"]
+    fn a_webcam_without_its_monitor_ends_when_splice_is_gone() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(CAMERA);
+        let mut cmd = encoder();
+        cmd.args(["-re", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=30"]);
+        cmd.args(["-c:v", "libx264", "-preset", "ultrafast"]);
+        cmd.args(["-pix_fmt", "yuv420p"]).arg(&file);
+        Encoder::watch(&mut cmd);
+        let mut encoder = Encoder::start(&mut cmd, CAMERA).unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        // What is left of Splice when it crashes: its ends of the pipes close.
+        drop(encoder.child.stdin.take());
+        drop(encoder.child.stdout.take());
+        let gone = Instant::now();
+        while encoder.child.try_wait().unwrap().is_none() {
+            assert!(
+                gone.elapsed() < Duration::from_secs(5),
+                "FFmpeg still records"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+        // The file was finished, so what was recorded until then plays.
+        let bytes = fs::read(&file).unwrap();
+        assert!(bytes.windows(4).any(|w| w == b"moov"));
     }
 
     #[test]
