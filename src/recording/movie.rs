@@ -221,7 +221,11 @@ impl Capture {
                         }
                         Err(_) => return Err("The display stopped sending frames.".into()),
                     };
-                Ok(Some((started + captured.at, captured)))
+                let kind = match captured.frame {
+                    Some(_) => Kind::Picture,
+                    None => Kind::Pointer,
+                };
+                Ok(Some((started + captured.at, kind, captured)))
             },
             // The picture is changed where it is: a copy of a large display
             // for every frame costs more than the frame's whole budget allows.
@@ -283,7 +287,7 @@ impl Capture {
                 due = (due + interval).max(now);
                 let at = Instant::now();
                 let image = window.capture_image().map_err(error)?;
-                Ok(Some((at, image)))
+                Ok(Some((at, Kind::Picture, image)))
             },
             |frame, image| {
                 if frame.dimensions() != size {
@@ -304,7 +308,7 @@ impl Capture {
         pointer: impl Fn() -> Option<(i32, i32)>,
         // What changes the picture next and when the screen showed that, or
         // nothing by `until`.
-        mut next: impl FnMut(Instant) -> Result<Option<(Instant, Change)>, String>,
+        mut next: impl FnMut(Instant) -> Result<Option<(Instant, Kind, Change)>, String>,
         // Makes that change to the picture.
         mut apply: impl FnMut(Change, &mut RgbaImage) -> Result<(), String>,
     ) -> Result<Take, String> {
@@ -407,14 +411,19 @@ impl Capture {
                 if stop.load(Ordering::Acquire) {
                     break;
                 }
-                // A screen that does not change sends nothing. Wait a period
-                // longer than the frame is due, for one that is on its way.
-                let until = start + interval.mul_f64(f64::from(written) + 2.);
+                // A screen that does not change sends nothing. Wait two
+                // periods longer than the frame is due, for a picture that is
+                // on its way: one may be placed more than a period late.
+                let until = start + interval.mul_f64(f64::from(written) + 3.);
                 match next(until)? {
-                    Some((shown, change)) => {
+                    Some((shown, kind, change)) => {
                         let position =
                             shown.saturating_duration_since(start).as_secs_f64() * f64::from(fps);
-                        match place(position, written, fps) {
+                        let frames = match kind {
+                            Kind::Picture => place(position, written, fps),
+                            Kind::Pointer => place_pointer(position, written, fps),
+                        };
+                        match frames {
                             Some(repeats) => {
                                 for _ in 0..repeats {
                                     STATS.repeated.add();
@@ -425,14 +434,19 @@ impl Capture {
                             }
                             // Shown, should a repeat be needed, but not written.
                             None => {
-                                STATS.surplus.add();
+                                if kind == Kind::Picture {
+                                    STATS.surplus.add();
+                                }
                                 apply(change, &mut image)?;
                             }
                         }
                     }
                     None => {
                         let now = Instant::now();
-                        if now < until {
+                        if stop.load(Ordering::Acquire) {
+                            // Stopped while waiting: there is nothing to wait for.
+                            break;
+                        } else if now < until {
                             thread::sleep(until - now);
                         } else {
                             STATS.repeated.add();
@@ -902,6 +916,26 @@ fn place(position: f64, written: u32, fps: u32) -> Option<u32> {
     Some((early_or_late + 0.25).floor() as u32)
 }
 
+/// Where the pointer goes that was seen to have moved over a picture that
+/// stays. It takes a frame only once that frame's time has passed with no
+/// picture for it. Before that the picture on its way keeps the frame and
+/// shows the pointer too: a move given a frame of its own there would push
+/// that picture one frame on, and soon another out.
+fn place_pointer(position: f64, written: u32, fps: u32) -> Option<u32> {
+    if position < f64::from(written) + 1. {
+        return None;
+    }
+    place(position, written, fps)
+}
+
+/// What changes the picture: a new one of the screen, or the pointer alone
+/// having moved over the one that is there.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Kind {
+    Picture,
+    Pointer,
+}
+
 fn video(cmd: &mut Command, fps: u32, epoch: f64, filter: &str) {
     cmd.args([
         "-an",
@@ -988,6 +1022,57 @@ mod tests {
         let shown =
             (1..600).map(|i| f64::from(i) + 0.5 + late[i as usize % 6] + off[i as usize % 7] - 0.6);
         assert_eq!(placed(shown), (600, 0, 0));
+    }
+
+    #[test]
+    fn the_pointer_alone_takes_no_frame_from_a_picture_on_its_way() {
+        // A picture a frame, each a little late in its turn, and between two
+        // of them, every third frame, the pointer seen to have moved.
+        let (mut written, mut repeats, mut left_out) = (1, 0, 0);
+        for i in 1..600 {
+            let picture = f64::from(i) + 0.5 + [0., 0.2, 0.35][i as usize % 3];
+            if i % 3 == 0 {
+                let pointer = picture - 0.1;
+                if let Some(n) = place_pointer(pointer, written, 60) {
+                    written += n + 1;
+                }
+            }
+            match place(picture, written, 60) {
+                Some(n) => {
+                    repeats += n;
+                    written += n + 1;
+                }
+                None => left_out += 1,
+            }
+        }
+        // At most the first pointer takes a frame, while the pictures find
+        // their place among the frames.
+        assert!(written <= 601, "{written} frames for 600 pictures");
+        assert_eq!((repeats, left_out), (0, 0));
+    }
+
+    #[test]
+    fn the_pointer_alone_over_a_still_screen_gets_a_frame_each_time() {
+        // Sixty moves a second and nothing else, whatever their place within
+        // a frame: each is in a frame of its own, or in the repeat before it.
+        for start in [0., 0.1, 0.3, 0.45, 0.55, 0.8, 0.95] {
+            let (mut written, mut shown) = (1u32, 0);
+            let mut waiting = false;
+            for i in 1..600 {
+                let position = f64::from(i) + start + [0., 0.04, -0.04][i as usize % 3];
+                match place_pointer(position, written, 60) {
+                    Some(n) => {
+                        // A repeat shows the move that was waiting.
+                        shown += 1 + u32::from(waiting && n > 0);
+                        written += n + 1;
+                        waiting = false;
+                    }
+                    None => waiting = true,
+                }
+            }
+            assert!(shown >= 597, "{shown} of 599 moves shown from {start}");
+            assert!(written.abs_diff(600) <= 2, "{written} frames from {start}");
+        }
     }
 
     #[test]
@@ -1211,16 +1296,21 @@ mod tests {
         let capture = Capture::new(PathBuf::from(parts[3]), options).unwrap();
         // A fifth part, "pointer", moves a magenta square of its own across
         // the area at 600 pixels a second, for a screen that does not change.
-        if parts.get(4) == Some(&"pointer") {
-            let square = Arc::new(RgbaImage::from_pixel(
-                24,
-                24,
-                image::Rgba([255, 0, 255, 255]),
-            ));
+        // "both" moves a cyan one along the foot of the area, under the
+        // moving pattern, whose code it must not cover.
+        let both = parts.get(4) == Some(&"both");
+        if both || parts.get(4) == Some(&"pointer") {
+            let colour = if both {
+                [0, 255, 255, 255]
+            } else {
+                [255, 0, 255, 255]
+            };
+            let square = Arc::new(RgbaImage::from_pixel(24, 24, image::Rgba(colour)));
             let began = Instant::now();
+            let down = if both { region.height as i32 - 60 } else { 100 };
             let corner = (
                 origin.0 + region.x as i32 + 40,
-                origin.1 + region.y as i32 + 100,
+                origin.1 + region.y as i32 + down,
             );
             *crate::recording::TEST_POINTER.lock().unwrap() = Some(Box::new(move || {
                 let moved = (began.elapsed().as_secs_f64() * 600.) as i32 % 1000;
@@ -1336,7 +1426,7 @@ mod tests {
                         start.elapsed() >= Duration::from_millis(800),
                         Ordering::Release,
                     );
-                    Ok(None::<(Instant, ())>)
+                    Ok(None::<(Instant, Kind, ())>)
                 },
                 |_, _| Ok(()),
             )
@@ -1411,7 +1501,7 @@ mod tests {
             "rgba",
             &AtomicBool::new(true),
             || None,
-            |_| Ok(None::<(Instant, ())>),
+            |_| Ok(None::<(Instant, Kind, ())>),
             |_, _| Ok(()),
         );
         assert!(result.is_err());
@@ -1443,6 +1533,7 @@ mod tests {
                     stop.store(start.elapsed() >= Duration::from_secs(1), Ordering::Release);
                     Ok(Some((
                         Instant::now(),
+                        Kind::Picture,
                         RgbaImage::from_pixel(160, 90, image::Rgba([count, 0, 0, 255])),
                     )))
                 },
@@ -1482,7 +1573,7 @@ mod tests {
                 |_| {
                     thread::sleep(Duration::from_millis(400));
                     stop.store(true, Ordering::Release);
-                    Ok(None::<(Instant, ())>)
+                    Ok(None::<(Instant, Kind, ())>)
                 },
                 |_, _| Ok(()),
             )

@@ -6,7 +6,7 @@ What changed for the people who use Splice, newest first.
 
 ### Fixed
 
-- Video recorded on Windows is smooth. At 60 fps a recording of a fast display repeated about three frames a second and jumped once a second. Now each frame of the video is a new picture of the screen, evenly spaced, also on a display that stands beside one with another refresh rate.
+- Video recorded on Windows is smooth. At 60 fps a recording of a fast display repeated about three frames a second and jumped once a second. Now each frame of the video is a new picture of the screen, evenly spaced, also on a display that stands beside one with another refresh rate, and while the mouse pointer moves over what is moving.
 - The mouse pointer moves in every frame of a video recorded on Windows. Over a screen that did not change it stood still in every second or third frame.
 - A video recording that cannot start, because the webcam or FFmpeg cannot be opened, no longer leaves an empty Video folder among your recordings.
 - A settings file with one value this version of Splice does not know, as a later version may write, no longer resets your shortcuts, folder and every other setting. The file is also replaced in one step, so a crash while saving cannot empty it.

@@ -19,6 +19,9 @@ Measures a video recording made by Splice's own recorder on Windows, without the
 Two more things can be measured, with a fifth part in `SPLICE_MEASURE`:
 
 - `;pointer` moves a magenta square across the area in place of the mouse pointer. Record `still.html`, a screen that does not change, and read it with `measure.js <video> --pointer`.
+- `;both` moves a cyan square along the foot of the area while the pattern moves, as a mouse does over a video. Read it as in step 3: a pointer that moves must not cost a picture.
 - `;window` records the pattern's own window, the way **Capture › a window** does.
 
-Record only these pages: the area must lie inside them. Use a quiet computer, note its load, and repeat a number that looks odd.
+Measure each display that has a refresh rate of its own: a display beside a faster one is given times on the faster one's clock. The pattern says how fast it was drawn, and that is not always the display's rate: open it again until it is.
+
+Record only these pages: the area must lie wholly inside the page's window, and that window above every other. An area that reaches past it records whatever else is on the screen. Use a quiet computer, note its load, and repeat a number that looks odd.
