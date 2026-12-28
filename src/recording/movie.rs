@@ -414,7 +414,7 @@ impl Capture {
                     Some((shown, change)) => {
                         let position =
                             shown.saturating_duration_since(start).as_secs_f64() * f64::from(fps);
-                        match place(position, written) {
+                        match place(position, written, fps) {
                             Some(repeats) => {
                                 for _ in 0..repeats {
                                     STATS.repeated.add();
@@ -885,15 +885,21 @@ fn encoder() -> Command {
 /// the picture before it, or nowhere, when it is one too many.
 ///
 /// Pictures go in one after the other for as long as they are within three
-/// quarters of a frame of their time. A screen whose clock runs a little off
-/// the recording's then costs one repeated or left-out frame now and then,
-/// never a run of them each time a picture comes close to a frame's edge.
-fn place(position: f64, written: u32) -> Option<u32> {
+/// quarters of a frame of their time, and 8 ms more: a display beside one
+/// with another refresh rate is given times that far off. A screen whose
+/// clock runs a little off the recording's then costs one repeated or
+/// left-out frame now and then, never a run of them each time a picture comes
+/// close to a frame's edge. A picture further off is put back at its time.
+fn place(position: f64, written: u32, fps: u32) -> Option<u32> {
+    let allowed = 0.75 + 0.008 * f64::from(fps);
     let early_or_late = position - 0.5 - f64::from(written);
-    if early_or_late < -0.75 {
+    if early_or_late < -allowed {
         return None;
     }
-    Some((early_or_late + 0.25).floor().max(0.) as u32)
+    if early_or_late < allowed {
+        return Some(0);
+    }
+    Some((early_or_late + 0.25).floor() as u32)
 }
 
 fn video(cmd: &mut Command, fps: u32, epoch: f64, filter: &str) {
@@ -952,7 +958,7 @@ mod tests {
     fn placed(shown: impl Iterator<Item = f64>) -> (u32, u32, u32) {
         let (mut written, mut repeats, mut left_out) = (1, 0, 0);
         for position in shown {
-            match place(position, written) {
+            match place(position, written, 60) {
                 Some(n) => {
                     repeats += n;
                     written += n + 1;
@@ -969,6 +975,18 @@ mod tests {
         // 175 Hz display gives a 60 fps recording.
         let wobble = [0., 0.35, -0.3, 0.4, -0.4, 0.1];
         let shown = (1..600).map(|i| f64::from(i) + 0.5 + wobble[i as usize % 6]);
+        assert_eq!(placed(shown), (600, 0, 0));
+    }
+
+    #[test]
+    fn pictures_picked_unevenly_with_times_a_little_off_each_get_a_frame() {
+        // 72 pictures a second into 60 frames: the one picked is up to 0.83
+        // of a frame late in its turn. On a display beside a faster one its
+        // time is off by half a frame more, as steadied stamps still are.
+        let late = [0., 0.17, 0.33, 0.5, 0.67, 0.83];
+        let off = [0., 0.5, -0.1, 0., 0.55, 0.1, -0.15];
+        let shown =
+            (1..600).map(|i| f64::from(i) + 0.5 + late[i as usize % 6] + off[i as usize % 7] - 0.6);
         assert_eq!(placed(shown), (600, 0, 0));
     }
 
@@ -992,7 +1010,8 @@ mod tests {
     #[test]
     fn a_picture_after_a_still_screen_lands_at_its_time() {
         // Ten frames in the file, and the next picture shown at frame 100.
-        assert_eq!(place(100.5, 10), Some(90));
+        assert_eq!(place(100.5, 10, 60), Some(90));
+        assert_eq!(place(100.5, 10, 30), Some(90));
     }
 
     #[test]

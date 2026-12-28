@@ -3,6 +3,7 @@
 //! the two-slot frame pool and stops delivering updates.
 use super::{Region, Source, error, stats::STATS};
 use std::{
+    collections::VecDeque,
     sync::{
         Mutex,
         mpsc::{self, Receiver, TrySendError},
@@ -137,6 +138,84 @@ impl Pace {
     }
 }
 
+const MILLISECOND: i64 = SECOND / 1000;
+
+/// Steadies the times Windows stamps on a display's frames.
+///
+/// The stamps are taken on the clock the desktop is composed on. On a display
+/// with another refresh rate, such as one of 144 Hz beside one of 175 Hz, they
+/// fall on the other display's ticks: two pictures at one time, then none
+/// for three ticks, each up to 10 ms from when it was shown. A recording that
+/// picks and places its pictures by such times repeats one and leaves one out
+/// several times a second.
+///
+/// So each of the last few frames says when the newest was shown: its own
+/// stamp, carried forward at the rate the stamps come at. The middle of those
+/// is the time, never far from the stamp itself. Stamps that come evenly are
+/// left as they are, and the first one after a pause starts over.
+pub(super) struct Steady {
+    recent: VecDeque<i64>,
+    at: i64,
+}
+
+impl Steady {
+    /// How many stamps the rate is taken over.
+    const RATE_OVER: usize = 32;
+    /// How many of them are asked for the time of the newest.
+    const ASKED: usize = 7;
+    /// Longer than this since the last frame and the screen stood still, or
+    /// changes too seldom to have a rate.
+    const PAUSE: i64 = 50 * MILLISECOND;
+    /// How far a time may be put before its stamp, and after it.
+    const BEFORE: i64 = 12 * MILLISECOND;
+    const AFTER: i64 = 6 * MILLISECOND;
+
+    pub(super) fn new() -> Self {
+        Self {
+            recent: VecDeque::with_capacity(Self::RATE_OVER + 1),
+            at: 0,
+        }
+    }
+
+    /// The stamps' average step, once there are two.
+    fn step(&self) -> Option<f64> {
+        let steps = self
+            .recent
+            .len()
+            .checked_sub(1)
+            .filter(|steps| *steps > 0)?;
+        Some((self.recent[steps] - self.recent[0]) as f64 / steps as f64)
+    }
+
+    pub(super) fn time(&mut self, stamp: i64) -> i64 {
+        let since = self.recent.back().map(|last| stamp - last);
+        if since.is_none_or(|since| !(0..=Self::PAUSE).contains(&since)) {
+            self.recent.clear();
+            self.recent.push_back(stamp);
+            self.at = stamp;
+            return stamp;
+        }
+        self.recent.push_back(stamp);
+        if self.recent.len() > Self::RATE_OVER {
+            self.recent.pop_front();
+        }
+        let step = self.step().unwrap_or_default();
+        let mut said = [0.; Self::ASKED];
+        let asked = self.recent.len().min(Self::ASKED);
+        for (age, (said, stamp)) in said.iter_mut().zip(self.recent.iter().rev()).enumerate() {
+            *said = *stamp as f64 + age as f64 * step;
+        }
+        let said = &mut said[..asked];
+        said.sort_by(f64::total_cmp);
+        let middle = (said[(asked - 1) / 2] + said[asked / 2]) / 2.;
+        // Never back in time: `stamp + AFTER` is not before the last time.
+        self.at = (middle.round() as i64)
+            .max(self.at)
+            .clamp(stamp - Self::BEFORE, stamp + Self::AFTER);
+        self.at
+    }
+}
+
 /// The order of a pixel's bytes in the frames handed on.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Order {
@@ -228,15 +307,20 @@ fn open(id: u32, source: Source, fps: u32, order: Order) -> Result<(Desktop, Rec
     let context = unsafe { device.GetImmediateContext()? };
     // Room for a frame or two while the encoder is briefly busy.
     let (tx, rx) = mpsc::sync_channel(3);
-    let state = Mutex::new((Pace::new(fps), None::<(i64, Instant)>, Some(tx)));
+    let state = Mutex::new((
+        Steady::new(),
+        Pace::new(fps),
+        None::<(i64, Instant)>,
+        Some(tx),
+    ));
     pool.FrameArrived(&TypedEventHandler::<Direct3D11CaptureFramePool, _>::new(
         move |pool, _| {
             let frame = pool.ok()?.TryGetNextFrame()?;
             STATS.offered.add();
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
-            let (pace, clock, sender) = &mut *state;
+            let (steady, pace, clock, sender) = &mut *state;
             let now = Instant::now();
-            let at = frame.SystemRelativeTime()?.Duration;
+            let at = steady.time(frame.SystemRelativeTime()?.Duration);
             if let Some(tx) = sender
                 && pace.keeps(at)
             {
@@ -355,6 +439,86 @@ mod tests {
             let refreshes = (pair[1] - pair[0]) as f64 / (SECOND as f64 / 175.);
             assert!((1.9..3.1).contains(&refreshes), "{refreshes} refreshes");
         }
+    }
+
+    /// What Windows stamped on 480 pictures of a 144 Hz display beside one
+    /// of 175 Hz, as steps in the faster display's ticks: two pictures at one
+    /// time, then none for three ticks. The pictures themselves came evenly.
+    const BESIDE_A_FASTER_DISPLAY: &str = "\
+        0113011130112111130111301130111301112111301113011121113011130111211130111301121111\
+        3011130113011130111211130111301112111301113011130113101130111301131011301121111301\
+        1130113011130111211130111301112111301113011121113011130112111130111301130111301113\
+        0113011130111301131011211112111310113011211113011130113011130111211130111301112111\
+        3011130111211130111211112111301113011211113011121113011130111211131011301113011211\
+        112111121113101130112111130111301130111301112111301113011121113011130";
+
+    fn beside_a_faster_display() -> Vec<i64> {
+        let mut at = 5 * SECOND;
+        let steps = BESIDE_A_FASTER_DISPLAY.bytes().filter(u8::is_ascii_digit);
+        steps
+            .map(|ticks| {
+                at += i64::from(ticks - b'0') * SECOND / 175;
+                at
+            })
+            .collect()
+    }
+
+    /// How many pictures lie between the ones a recording keeps.
+    fn steps(fps: u32, stamps: &[i64]) -> Vec<usize> {
+        let (mut steady, mut pace) = (Steady::new(), Pace::new(fps));
+        let kept: Vec<_> = (0..stamps.len())
+            .filter(|i| pace.keeps(steady.time(stamps[*i])))
+            .collect();
+        kept.windows(2).map(|pair| pair[1] - pair[0]).collect()
+    }
+
+    #[test]
+    fn a_display_beside_a_faster_one_gives_evenly_spaced_frames() {
+        // 144 pictures a second recorded at 60: every second or third one.
+        let steps = steps(60, &beside_a_faster_display());
+        assert!(steps.len().abs_diff(199) <= 2, "{} frames", steps.len());
+        // The first few come before the rate of the stamps is known.
+        for step in &steps[8..] {
+            assert!((2..=3).contains(step), "{step} pictures on: {steps:?}");
+        }
+    }
+
+    #[test]
+    fn even_stamps_are_left_as_they_are() {
+        let mut steady = Steady::new();
+        for i in 0..1750 {
+            let stamp = 7 * SECOND + i * SECOND / 175;
+            assert_eq!(steady.time(stamp), stamp);
+        }
+    }
+
+    #[test]
+    fn a_steadied_time_stays_near_its_stamp() {
+        // Changes that come unevenly, as while typing, are no rate to follow.
+        let mut steady = Steady::new();
+        let (mut stamp, mut before) = (SECOND, 0);
+        for i in 0..2000_i64 {
+            stamp += (3 + (i * 7919) % 37) * SECOND / 1000;
+            let at = steady.time(stamp);
+            assert!(
+                (stamp - 12 * SECOND / 1000..=stamp + 6 * SECOND / 1000).contains(&at),
+                "{} ms from its stamp",
+                (at - stamp) as f64 / 10_000.
+            );
+            assert!(at >= before, "time went back");
+            before = at;
+        }
+    }
+
+    #[test]
+    fn the_first_change_after_a_pause_keeps_its_own_time() {
+        let mut steady = Steady::new();
+        let stamps = beside_a_faster_display();
+        for stamp in &stamps[..100] {
+            steady.time(*stamp);
+        }
+        let later = stamps[99] + SECOND / 2;
+        assert_eq!(steady.time(later), later);
     }
 
     #[test]
