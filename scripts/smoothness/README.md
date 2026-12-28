@@ -16,7 +16,7 @@ Measures a video recording made by Splice's own recorder on Windows, without the
    bun scripts/smoothness/measure.js "<the project's folder>/screen.mp4"
    ```
 
-Two more things can be measured, with a fifth part in `SPLICE_MEASURE`:
+Three more things can be measured, with a fifth part in `SPLICE_MEASURE`:
 
 - `;pointer` moves a magenta square across the area in place of the mouse pointer. Record `still.html`, a screen that does not change, and read it with `measure.js <video> --pointer`.
 - `;both` moves a cyan square along the foot of the area while the pattern moves, as a mouse does over a video. Read it as in step 3: a pointer that moves must not cost a picture.
