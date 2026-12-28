@@ -161,6 +161,10 @@ fn wait_for_google(
             }
             Err(e) => return Err(error(e)),
         };
+        // A connection taken from a listener that does not wait does not wait
+        // either: a request that came a moment after it was dropped unread,
+        // and the sign-in then ran out of time with the browser long back.
+        stream.set_nonblocking(false).map_err(error)?;
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .map_err(error)?;
@@ -354,6 +358,25 @@ fn transfer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sign_in_waits_for_a_request_that_comes_after_its_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let browser = thread::spawn(move || {
+            let mut stream = std::net::TcpStream::connect(addr).unwrap();
+            thread::sleep(Duration::from_millis(400));
+            let _ = stream.write_all(b"GET /?state=current&code=one HTTP/1.1\r\n\r\n");
+            let mut reply = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut stream, &mut reply);
+        });
+        let start = Instant::now();
+        let code = wait_for_google(listener, "current", || {
+            start.elapsed() > Duration::from_secs(3)
+        });
+        browser.join().unwrap();
+        assert_eq!(code.unwrap(), "one");
+    }
 
     #[test]
     fn callback_requires_the_current_session() {

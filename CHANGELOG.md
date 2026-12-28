@@ -16,6 +16,7 @@ What changed for the people who use Splice, newest first.
 - Quitting Splice while an editor is shared with an agent ends the share. The copies of your recordings that the agent worked on stayed in the temp folder.
 - An animated GIF exported from a 60 fps video project plays at the right speed in browsers and chat apps. It played about three times too slow and stuttered. The GIF has 30 frames a second, the most a GIF can show evenly.
 - A replacement video from an agent whose pixels are not square is refused, with what to change. It was accepted, and then showed letterboxed in the preview and stretched in exports.
+- Signing in to Google for a YouTube upload no longer times out when the browser's answer arrives a moment late.
 - If Splice ends unexpectedly while it records a webcam with "Show webcam beside Stop" off, the webcam stops too. It went on recording until FFmpeg was ended by hand.
 
 ## 0.3.0-alpha.6 - 2026-12-21
