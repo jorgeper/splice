@@ -235,7 +235,8 @@ impl Checkout {
 fn validate_output(file: &Path, name: &str, project: &Project) -> Result<(), String> {
     let fields = concat!(
         "stream=codec_name,width,height,pix_fmt,avg_frame_rate,r_frame_rate,",
-        "nb_read_frames,start_time,duration,sample_rate,channels:stream_side_data=rotation"
+        "nb_read_frames,start_time,duration,sample_rate,channels,sample_aspect_ratio",
+        ":stream_side_data=rotation"
     );
     let probe = media_command("ffprobe")
         .args([
@@ -300,6 +301,16 @@ fn validate_output(file: &Path, name: &str, project: &Project) -> Result<(), Str
                 project.frames, project.fps
             ));
         }
+        // Pixels that are not square show letterboxed in the preview, under
+        // marks placed for the whole frame, and stretched in an export.
+        if !matches!(
+            s["sample_aspect_ratio"].as_str(),
+            None | Some("1:1" | "0:1")
+        ) {
+            return Err(format!(
+                "out-{name} needs square pixels. End its video filter with setsar=1."
+            ));
+        }
     } else if s["codec_name"] != "aac"
         || s["sample_rate"] != "48000"
         || !matches!(s["channels"].as_u64(), Some(1 | 2))
@@ -361,6 +372,32 @@ mod tests {
         let next = workspace.run(&path, checkout()).unwrap();
         drop(workspace);
         assert!(!Path::new(next["manifest"].as_str().unwrap()).exists());
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg and FFprobe with H.264"]
+    fn a_replacement_video_needs_square_pixels() {
+        let (dir, path) = fixture();
+        let project = Project::read(&path).unwrap();
+        let render = |name: &str, filter: &str| {
+            let file = dir.path().join(name);
+            let made = media_command("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i"])
+                .arg("testsrc=size=160x120:rate=20")
+                .args(["-t", "2", "-vf", filter, "-pix_fmt", "yuv420p"])
+                .arg(&file)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            file
+        };
+        // Other footage scaled straight to the project's size: FFmpeg keeps
+        // its shape by making the pixels narrow, and players letterbox it.
+        let narrow = render("narrow.mp4", "scale=320:180");
+        let error = validate_output(&narrow, SCREEN, &project).unwrap_err();
+        assert!(error.contains("square pixels"), "{error}");
+        let square = render("square.mp4", "scale=320:180,setsar=1");
+        validate_output(&square, SCREEN, &project).unwrap();
     }
 
     #[test]
