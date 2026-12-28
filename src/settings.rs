@@ -85,9 +85,29 @@ impl Default for Settings {
     }
 }
 
-/// A missing field keeps its default, and so does everything in a damaged file.
+/// A missing field keeps its default, and so does everything in a damaged
+/// file. A value this version cannot use, as a later version may have written,
+/// costs that one setting and not the others.
 fn parse(bytes: &[u8]) -> Settings {
-    let mut settings: Settings = serde_json::from_slice(bytes).unwrap_or_default();
+    use serde_json::{Value, from_slice, from_value, to_value};
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let mut settings = Settings::default();
+    if let (Ok(Value::Object(read)), Ok(Value::Object(mut fields))) =
+        (from_slice(bytes), to_value(&settings))
+    {
+        for (name, value) in read {
+            let Some(default) = fields.insert(name.clone(), value) else {
+                fields.remove(&name);
+                continue;
+            };
+            match from_value(Value::Object(fields.clone())) {
+                Ok(with_it) => settings = with_it,
+                Err(_) => {
+                    fields.insert(name, default);
+                }
+            }
+        }
+    }
     if settings.shortcut.trim().is_empty() {
         settings.shortcut = DEFAULT_SHORTCUT.into();
     }
@@ -105,6 +125,32 @@ fn parse(bytes: &[u8]) -> Settings {
         settings.save_folder = None;
     }
     settings
+}
+
+/// Reads the settings file. No file is a first start. A file that cannot be
+/// read for a moment, as while another program looks at it, is tried again:
+/// starting on the defaults would end in writing them over the person's own.
+fn load(file: &Path) -> Settings {
+    for attempt in 0.. {
+        match std::fs::read(file) {
+            Ok(bytes) => return parse(&bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || attempt == 4 => break,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+        }
+    }
+    Settings::default()
+}
+
+/// Replaces the settings file in one step, so that a crash or a full disk
+/// while writing cannot leave half a file, which would read as no settings.
+fn write(file: &Path, settings: &Settings) -> std::io::Result<()> {
+    use std::io::Write;
+    let folder = file.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(folder)?;
+    let mut next = tempfile::NamedTempFile::new_in(folder)?;
+    next.write_all(&serde_json::to_vec_pretty(settings)?)?;
+    next.persist(file)?;
+    Ok(())
 }
 
 pub struct Store {
@@ -130,9 +176,7 @@ pub fn init(app: &AppHandle) -> Result<(), String> {
         .app_config_dir()
         .unwrap_or_else(|_| std::env::temp_dir().join("Splice"))
         .join("settings.json");
-    let settings = std::fs::read(&file)
-        .map(|bytes| parse(&bytes))
-        .unwrap_or_default();
+    let settings = load(&file);
     app.manage(Store {
         file,
         current: Mutex::new(settings.clone()),
@@ -218,13 +262,7 @@ fn apply(app: &AppHandle, next: Settings) -> Result<(), String> {
             ));
         }
     }
-    let json = serde_json::to_vec_pretty(&next).map_err(error)?;
-    let saved = match store.file.parent() {
-        Some(parent) => std::fs::create_dir_all(parent),
-        None => Ok(()),
-    }
-    .and_then(|_| std::fs::write(&store.file, json));
-    if let Err(e) = saved {
+    if let Err(e) = write(&store.file, &next) {
         restore(&current);
         return Err(format!("Splice could not save its settings ({e})."));
     }
@@ -467,6 +505,46 @@ mod tests {
         assert_eq!(
             parse(br#"{"shortcut":" ","screenShortcut":"","recordShortcut":"","saveFolder":""}"#),
             Settings::default()
+        );
+    }
+
+    #[test]
+    fn a_value_this_version_does_not_know_costs_only_that_setting() {
+        // As a later version, or a hand, may have written it.
+        let settings = parse(
+            br#"{"shortcut":"Control+Alt+KeyK","afterCapture":"upload","autoSave":true,"welcomed":true,"recordPointer":"no","later":1}"#,
+        );
+        assert_eq!(
+            settings,
+            Settings {
+                shortcut: "Control+Alt+KeyK".into(),
+                auto_save: true,
+                welcomed: true,
+                ..Settings::default()
+            }
+        );
+        // A file saved by an editor that marks it as UTF-8.
+        let mut marked = b"\xEF\xBB\xBF".to_vec();
+        marked.extend_from_slice(br#"{"autoSave":true}"#);
+        assert!(parse(&marked).auto_save);
+    }
+
+    #[test]
+    fn the_settings_file_is_replaced_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("Splice").join("settings.json");
+        assert_eq!(load(&file), Settings::default());
+        let settings = Settings {
+            auto_save: true,
+            ..Settings::default()
+        };
+        super::write(&file, &settings).unwrap();
+        super::write(&file, &settings).unwrap();
+        assert_eq!(load(&file), settings);
+        // Nothing half-written stays beside it.
+        assert_eq!(
+            std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+            1
         );
     }
 
