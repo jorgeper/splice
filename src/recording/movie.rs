@@ -328,30 +328,45 @@ impl Capture {
                     "Could not start computer audio. Check playback device and permissions. {e}"
                 )
             })?;
-        let mut devices = Vec::new();
-        if let Some(id) = &self.options.camera {
-            devices.push(Encoder::device(
-                id,
-                true,
-                fps,
-                epoch,
-                &self.folder,
-                self.monitor.clone(),
-                None,
-            )?);
-        }
-        if let Some(id) = &self.options.audio {
-            devices.push(Encoder::device(
-                id,
-                false,
-                fps,
-                epoch,
-                &self.folder,
-                None,
-                self.mic.clone(),
-            )?);
-        }
-        let mut screen = Encoder::screen(width, height, format, fps, &self.folder)?;
+        let started = (|| {
+            let mut devices = Vec::new();
+            if let Some(id) = &self.options.camera {
+                devices.push(Encoder::device(
+                    id,
+                    true,
+                    fps,
+                    epoch,
+                    &self.folder,
+                    self.monitor.clone(),
+                    None,
+                )?);
+            }
+            if let Some(id) = &self.options.audio {
+                devices.push(Encoder::device(
+                    id,
+                    false,
+                    fps,
+                    epoch,
+                    &self.folder,
+                    None,
+                    self.mic.clone(),
+                )?);
+            }
+            let screen = Encoder::screen(width, height, format, fps, &self.folder)?;
+            Ok::<_, String>((devices, screen))
+        })();
+        let (mut devices, mut screen) = match started {
+            Ok(started) => started,
+            Err(problem) => {
+                // Nothing was recorded. Whatever the inputs that did start
+                // wrote goes, with the folder made for this recording.
+                if let Some(playback) = playback {
+                    let _ = playback.finish();
+                }
+                let _ = fs::remove_dir_all(&self.folder);
+                return Err(problem);
+            }
+        };
         let interval = Duration::from_secs_f64(1. / f64::from(fps));
         let mut cursor = Vec::new();
         let mut next_sample = 0;
@@ -548,6 +563,14 @@ impl Brush {
         .to_image();
         self.under = Some((left, top, under));
         image::imageops::overlay(image, shape, x, y);
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // A recording given up before it began leaves no empty folder among
+        // the person's recordings. A folder that holds anything stays.
+        let _ = fs::remove_dir(&self.folder);
     }
 }
 
@@ -1288,6 +1311,29 @@ mod tests {
             peak = peak.max(x.hypot(y) / 400.);
         }
         assert!(peak > 0.001, "missing 997 Hz tone, amplitude {peak}");
+    }
+
+    #[test]
+    fn a_recording_that_cannot_start_leaves_no_folder_behind() {
+        let root = tempfile::tempdir().unwrap();
+        let left = || fs::read_dir(root.path()).unwrap().count();
+        // Given up before anything was recorded, as when the display is gone.
+        let options = || serde_json::from_str(r#"{"fps":30,"camera":"no:such"}"#).unwrap();
+        drop(Capture::new(root.path().to_owned(), options()).unwrap());
+        assert_eq!(left(), 0);
+        // The webcam cannot be opened: nothing was recorded either.
+        let capture = Capture::new(root.path().to_owned(), options()).unwrap();
+        let result = capture.record(
+            RgbaImage::new(16, 16),
+            "rgba",
+            &AtomicBool::new(true),
+            || None,
+            |_| Ok(None::<(Instant, ())>),
+            |_, _| Ok(()),
+        );
+        assert!(result.is_err());
+        drop(capture);
+        assert_eq!(left(), 0);
     }
 
     #[test]
