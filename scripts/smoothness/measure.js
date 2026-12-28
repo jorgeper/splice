@@ -27,6 +27,7 @@ export function judge(frames, fps) {
   const read = frames.filter(f => f.code);
   const steps = [];
   let doubled = 0, jumps = 0, even = 0, worst = 0;
+  const where = [];
   for (let i = 1; i < frames.length; i++) {
     const a = frames[i - 1].code, b = frames[i].code;
     if (!a || !b) continue;
@@ -34,6 +35,7 @@ export function judge(frames, fps) {
     steps.push(step);
     if (b.number === a.number) doubled++;
     else if (step > ideal * 1.5) jumps++;
+    if (b.number === a.number || step > ideal * 1.5) where.push(+frames[i].at.toFixed(2));
     if (Math.abs(step - ideal) <= ideal * 0.4) even++;
     worst = Math.max(worst, step);
   }
@@ -58,6 +60,8 @@ export function judge(frames, fps) {
     jumps,
     evenPercent: steps.length ? +(100 * even / steps.length).toFixed(1) : 0,
     worstStepMs: worst,
+    // The seconds into the recording at which a frame repeats or jumps.
+    unevenAt: where.slice(0, 40),
     idealStepMs: +ideal.toFixed(1),
     offTimeMs: { typical: +(off[off.length >> 1] ?? 0).toFixed(1), p95: +(off[Math.floor(off.length * 0.95)] ?? 0).toFixed(1), worst: +(off.at(-1) ?? 0).toFixed(1) },
     patternPerSecond: time ? +(drawn * 1000 / time).toFixed(1) : 0,
@@ -112,6 +116,7 @@ if (import.meta.main) {
     console.log(`  different pictures per second: ${m.picturesPerSecond}`);
     console.log(`  frames that repeat the one before: ${m.doubled}`);
     console.log(`  jumps (a step over ${(m.idealStepMs * 1.5).toFixed(0)} ms): ${m.jumps}, the longest ${m.worstStepMs} ms`);
+    if (m.unevenAt.length) console.log(`    at ${m.unevenAt.join(", ")} s`);
     console.log(`  steps of the right length: ${m.evenPercent}%`);
     console.log(`  shown off its time: typically ${m.offTimeMs.typical} ms, worst ${m.offTimeMs.worst} ms`);
     console.log(`  the pattern: ${m.patternPerSecond} pictures per second, ${m.patternLate} drawn late; frames not read: ${m.unread}`);
