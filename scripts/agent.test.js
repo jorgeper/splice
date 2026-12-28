@@ -4,6 +4,10 @@ import { checkCrop, editMarks, editVideo, inFrame } from "../ui/agent-edit.js";
 import { tracker } from "../ui/tracking.js";
 import { activeTracks, mediaOperation } from "../ui/media.js";
 import { pose } from "../ui/motion.js";
+import { runClient } from "../agent/client.mjs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 
 const editor = "editor-abcdefghijklmnop.json";
 const video = {width:320,height:180,frame:5,fps:20,duration:80};
@@ -132,4 +136,22 @@ test("an edit with a point outside the frame is known before it is saved",()=>{
   expect(inFrame([pen,squeezed],video)).toBe(false);
   expect(inFrame([{...pen,keys:[{at:5,ease:"linear",points:[[40,2],[60,4],[video.width+1,6]]}]}],video)).toBe(false);
   expect(inFrame([{...pen,b:{x:video.width,y:video.height},points:[{x:video.width,y:video.height}]}],video)).toBe(true);
+});
+
+test.skipIf(process.platform!=="win32")("a client installed by npm is run where PowerShell allows no scripts",()=>{
+  // As npm installs a command on Windows: a script for PowerShell, which it
+  // prefers, and one for cmd. The stand-in writes down what it was given.
+  const dir = mkdtempSync(join(tmpdir(),"splice-client-"));
+  try {
+    writeFileSync(join(dir,"standin.ps1"),'$args -join "|" | Set-Content -Encoding utf8 (Join-Path $PSScriptRoot "got.txt")\n');
+    writeFileSync(join(dir,"standin.cmd"),'@echo off\r\necho %*> "%~dp0got.txt"\r\n');
+    const args = ["mcp","add","splice","--","C:\\Program Files\\node.exe","a path/server.mjs"];
+    // The setting Windows comes with, for this one PowerShell.
+    const env = {...process.env,PATH:dir+delimiter+process.env.PATH,PSExecutionPolicyPreference:"Restricted"};
+    const result = runClient("standin",args,{...env});
+    expect(result.status).toBe(0);
+    expect(readFileSync(join(dir,"got.txt"),"utf8").replace(/^\uFEFF/,"").trim()).toBe(args.join("|"));
+  } finally {
+    rmSync(dir,{recursive:true,force:true});
+  }
 });

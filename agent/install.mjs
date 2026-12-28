@@ -1,7 +1,7 @@
 // Run from a checkout or extracted GitHub archive. Installed tools keep
 // working after that folder moves. Let each CLI own its configuration.
 import { copyFileSync, mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { runClient } from "./client.mjs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,12 +33,7 @@ copyFileSync(join(source,"agent","server.mjs"),entry);
 copyFileSync(join(source,"ui","agent-tools.js"),join(root,"ui","agent-tools.js"));
 if (!mode) {
   const args = ["mcp","add",...(client==="claude"?["--scope","user","--transport","stdio"]:[]),"splice","--",process.execPath,entry];
-  // PowerShell resolves both native executables and npm command shims.
-  const result = process.platform==="win32"
-    ? spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",
-      '$cliArgs = ConvertFrom-Json $env:SPLICE_ARGS; & $env:SPLICE_CLIENT @cliArgs; if (!$?) { exit 1 }'],
-      {stdio:"inherit",env:{...process.env,SPLICE_CLIENT:client,SPLICE_ARGS:JSON.stringify(args)}})
-    : spawnSync(client,args,{stdio:"inherit"});
+  const result = runClient(client,args);
   if (result.error) throw result.error;
   if (result.status!==0) process.exit(result.status??1);
 }
