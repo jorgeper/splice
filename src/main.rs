@@ -275,6 +275,10 @@ fn window<'a>(
     tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(page.into()))
         .browser_accelerator_keys(false)
         .initialization_script(NO_BROWSER_MENU)
+        // A window taller than the screen has room for, as Settings on a
+        // 1080p laptop at 150 %, is centred with its title bar above the
+        // screen and its buttons under the taskbar. It is made to fit.
+        .prevent_overflow()
 }
 /// Text fields keep their menu, for cut, copy and paste.
 const NO_BROWSER_MENU: &str = "addEventListener('contextmenu', event => { \
