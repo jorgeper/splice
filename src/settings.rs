@@ -332,9 +332,9 @@ pub fn keep(app: &AppHandle, png: &[u8], existing: Option<PathBuf>) -> Option<Pa
 }
 
 pub fn open(app: &AppHandle) -> Result<(), String> {
-    let window = match app.get_webview_window("settings") {
+    let window = match app.get_webview_window(CHOOSE_SHORTCUTS[0]) {
         Some(window) => window,
-        None => crate::window(app, "settings", "settings.html")
+        None => crate::window(app, CHOOSE_SHORTCUTS[0], "settings.html")
             .title("Splice Settings")
             .inner_size(640., 780.)
             .min_inner_size(420., 360.)
@@ -426,16 +426,38 @@ pub async fn settings_recording(app: AppHandle, active: bool) -> Result<View, St
             let _ = app.global_shortcut().unregister(shortcut.as_str());
         }
     } else {
-        let settings = current(&app);
-        for action in Action::ALL {
-            let missing = !store.bound.lock().map_err(error)?.contains_key(&action);
-            if missing {
-                let _ = bind(&app, action, action.shortcut(&settings));
-            }
-        }
+        rebind(&app)?;
     }
     Ok(view(&app))
 }
+
+/// Claims again every shortcut the system does not deliver to Splice now.
+fn rebind(app: &AppHandle) -> Result<(), String> {
+    let store = app.state::<Store>();
+    let settings = current(app);
+    for action in Action::ALL {
+        let missing = !store.bound.lock().map_err(error)?.contains_key(&action);
+        if missing {
+            let _ = bind(app, action, action.shortcut(&settings));
+        }
+    }
+    Ok(())
+}
+
+/// A window that can choose a shortcut lets go of all three while it waits
+/// for the keys, and takes them back itself. Closed while it waits, it never
+/// did: no shortcut worked until Splice was started again.
+pub fn window_closed(app: &AppHandle, label: &str) {
+    if CHOOSE_SHORTCUTS.contains(&label) {
+        let app = app.clone();
+        // Not on the main thread, which claiming a shortcut waits for.
+        std::thread::spawn(move || {
+            let _ = rebind(&app);
+        });
+    }
+}
+/// The windows that load the page with the shortcut buttons.
+const CHOOSE_SHORTCUTS: [&str; 2] = ["settings", "welcome"];
 
 #[tauri::command]
 pub async fn settings_choose_folder(

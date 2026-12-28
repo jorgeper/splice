@@ -78,6 +78,12 @@ for (const button of document.querySelectorAll("[data-shortcut]")) {
   button.onclick = () => record(recording === key ? null : key);
   button.onblur = () => { if (recording === key) record(null); };
 }
+// A click does not give a button the focus in every web view, so it would
+// never lose it. Leaving the button any other way ends the wait for keys too.
+window.addEventListener("blur", () => record(null));
+document.addEventListener("pointerdown", event => {
+  if (recording && !event.target.closest("[data-shortcut]")) record(null);
+});
 for (const button of document.querySelectorAll("[data-reset]")) {
   const key = button.dataset.reset;
   button.onclick = () => write({ [key]: shortcuts[key].fallback });

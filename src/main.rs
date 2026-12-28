@@ -375,7 +375,10 @@ fn main() {
     tauri::Builder::default()
         .manage(agent::Shares::default())
         .on_window_event(|window, event| match event {
-            tauri::WindowEvent::Destroyed => agent::disconnect(window),
+            tauri::WindowEvent::Destroyed => {
+                agent::disconnect(window);
+                settings::window_closed(window.app_handle(), window.label());
+            }
             tauri::WindowEvent::CloseRequested { api, .. } if window.label() == CAPTURE => {
                 // Every capture and recording starts in this window, which is
                 // made once. Alt+F4 while choosing an area destroyed it: Splice
